@@ -1,0 +1,3 @@
+# Required for Web login-time vault unlock over plain HTTP deployments.
+# The server uses it only transiently during account login; passwords/plaintext are not stored.
+cryptography>=42.0.0
