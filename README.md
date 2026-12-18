@@ -1,6 +1,6 @@
-# simJ 预览版 · v3.0.22-pre
+# simJ 预览版 · v3.0.25-dev-glass
 
-[查看本版说明和下载 APK](https://github.com/yanglh1/simj-preview/releases/tag/v3.0.22-pre)
+[查看本版说明和下载 APK](https://github.com/yanglh1/simj-preview/releases/tag/v3.0.25-dev-glass)
 
 此标签保留版本号和公开资料。Android 客户端源码已转为私有维护。
 
