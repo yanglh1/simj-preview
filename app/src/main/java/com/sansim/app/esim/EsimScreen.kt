@@ -1,4 +1,7 @@
 package com.sansim.app.esim
+import com.sansim.app.ui.ios.*
+import com.sansim.app.R
+import com.sansim.app.GlassBar
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -46,12 +49,12 @@ fun EsimScreen(modifier: Modifier = Modifier) {
     val dark = LocalIsDark.current
     val lang = LocalAppLanguage.current
     fun c(light: Color, darkColor: Color) = if (dark) darkColor else light
-    val pageBg = c(Color(0xFFF4F5F7), Color(0xFF000000))
-    val cardBg = c(Color.White, Color(0xFF1C1C1E))
-    val cardSoft = c(Color(0xFFF8FAFC), Color(0xFF2C2C2E))
-    val textPrimary = c(Color(0xFF111827), Color(0xFFF5F5F7))
-    val textSecondary = c(Color(0xFF6B7280), Color(0xFF8E8E93))
-    val textMuted = c(Color(0xFF8A94A6), Color(0xFF636366))
+    val pageBg=if(dark)IOS.bg else Color.White
+    val cardBg=IOS.fill
+    val cardSoft=IOS.fill
+    val textPrimary=IOS.label
+    val textSecondary=IOS.sub
+    val textMuted=IOS.sub
     val borderColor = c(Color.White.copy(alpha = 0.85f), Color(0xFF2C2C2E).copy(alpha = .9f))
     val blueSoft = c(Color(0xFFEAF3FF), Color(0xFF0A2748))
     val greenSoft = c(Color(0xFFEAFBF0), Color(0xFF123322))
@@ -257,43 +260,19 @@ fun EsimScreen(modifier: Modifier = Modifier) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(L("eSIM 管理"), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Text(L("读卡 · 下载 · Profile 管理"), fontSize = 11.sp, color = textMuted)
-                    }
-                },
-                actions = { TextButton(onClick = { showLogs = true }) { Text(L("日志")) } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = pageBg)
-            )
+            IOSHeader("eSIM") {
+                GlassBar { Row(Modifier.clickable{showLogs=true}.padding(horizontal=15.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
+                    Glyph(R.drawable.sj_clock_counter_clockwise,20);Spacer(Modifier.width(6.dp));Text(L("日志"),fontSize=15.sp,color=IOS.blue)
+                } }
+            }
         },
-        containerColor = pageBg
+        containerColor = pageBg, contentWindowInsets = WindowInsets(0,0,0,0)
     ) { padding ->
         LazyColumn(
             modifier = modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 22.dp),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 2.dp, bottom = com.sansim.app.LocalBarSpace.current + 22.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
-                EsimHeroCard(
-                    cardBg = cardBg,
-                    cardSoft = cardSoft,
-                    textPrimary = textPrimary,
-                    textSecondary = textSecondary,
-                    textMuted = textMuted,
-                    borderColor = borderColor,
-                    readerName = readerName,
-                    status = status,
-                    eid = eid,
-                    profileCount = profiles.size,
-                    busy = busy,
-                    initialized = initialized,
-                    onRefresh = { refreshData() },
-                    onDownload = { showDownload = true }
-                )
-            }
-
             item {
                 ReaderPanel(
                     cardBg = cardBg,
@@ -310,37 +289,25 @@ fun EsimScreen(modifier: Modifier = Modifier) {
                     onUsb = { requestUsbPermission(it) }
                 )
             }
-
             item {
-                SlimInfoCard(
-                    cardBg = cardBg,
-                    textPrimary = textPrimary,
-                    textSecondary = textSecondary,
-                    textMuted = textMuted,
-                    borderColor = borderColor,
-                    title = L("卡片信息"),
-                    subtitle = if (eid.isBlank()) L("尚未读取 EID") else eid,
-                    trailing = if (initialized) L("已连接") else L("未连接")
-                ) {
+                GroupLabel(L("当前连接"))
+                Column(Modifier.fillMaxWidth().background(IOS.fill,RoundedCornerShape(19.dp)).padding(15.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Box(Modifier.size(8.dp).background(if(initialized) IOS.green else IOS.sub,RoundedCornerShape(50)));Spacer(Modifier.width(8.dp))
+                        Text(if(initialized) readerName+" · "+L("已连接") else L("未连接"),Modifier.weight(1f),color=IOS.label,fontSize=16.sp,fontWeight=FontWeight.SemiBold)
+                        IconButton(onClick={refreshData()},enabled=initialized && !busy,modifier=Modifier.size(34.dp)){Glyph(R.drawable.sj_arrows_clockwise,22,if(initialized && !busy)IOS.blue else IOS.sub,L("刷新"))}
+                    }
+                    Text(status,color=IOS.sub,fontSize=13.sp)
+                    InfoLine("EID",eid.ifBlank{"—"},textMuted,textPrimary)
                     addresses?.let {
-                        if (it.defaultDpAddress.isNotBlank() || it.rootDsAddress.isNotBlank()) {
-                            Spacer(Modifier.height(8.dp))
-                            InfoLine("Default DP", it.defaultDpAddress.ifBlank { "—" }, textMuted, textPrimary)
-                            InfoLine("Root DS", it.rootDsAddress.ifBlank { "—" }, textMuted, textPrimary)
-                        }
+                        if(it.defaultDpAddress.isNotBlank()) InfoLine("Default DP",it.defaultDpAddress,textMuted,textPrimary)
+                        if(it.rootDsAddress.isNotBlank()) InfoLine("Root DS",it.rootDsAddress,textMuted,textPrimary)
                     }
                 }
             }
-
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 2.dp)) {
-                    Text("Profiles", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = textPrimary)
-                    Spacer(Modifier.width(8.dp))
-                    CountBadge("${profiles.size}")
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { refreshData() }, enabled = initialized && !busy) { Text(L("刷新")) }
-                }
-            }
+            item { Row(Modifier.fillMaxWidth().padding(end=14.dp),verticalAlignment=Alignment.CenterVertically){
+                GroupLabel(L("已安装的 Profile"));Spacer(Modifier.weight(1f));Text("${profiles.size}",color=IOS.sub,fontSize=14.sp)
+            } }
 
             if (profiles.isEmpty()) {
                 item {
@@ -349,6 +316,14 @@ fun EsimScreen(modifier: Modifier = Modifier) {
             } else {
                 items(profiles, key = { it.iccid }) { p ->
                     ProfileRow(profile = p, eid = eid, busy = busy, cardBg = cardBg, cardSoft = cardSoft, textPrimary = textPrimary, textSecondary = textSecondary, textMuted = textMuted, borderColor = borderColor, greenSoft = greenSoft, neutralSoft = neutralSoft, onSwitch = { switchProfile(p) }, onRename = { renameProfile(p, it) }, onDelete = { deleteProfile(p) })
+                }
+            }
+            item {
+                Column(Modifier.fillMaxWidth().padding(top=10.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                    IOSButton(onClick={showDownload = true},enabled=initialized && !busy,modifier=Modifier.fillMaxWidth().height(49.dp),shape=RoundedCornerShape(26.dp)){
+                        Glyph(R.drawable.sj_qr_code,22,LocalContentColor.current);Spacer(Modifier.width(8.dp));Text(L("下载 Profile"))
+                    }
+                    Text(L("扫码或粘贴 LPA 激活码"),Modifier.padding(top=9.dp),fontSize=13.sp,color=IOS.sub)
                 }
             }
         }
@@ -415,8 +390,8 @@ private fun EsimHeroCard(
                 HeroMetric("状态", if (initialized) "Ready" else "Idle", cardSoft, textMuted, textPrimary, Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = onDownload, enabled = initialized && !busy, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF007AFF))) { Text(L("下载 Profile")) }
-                OutlinedButton(onClick = onRefresh, enabled = initialized && !busy, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).height(46.dp)) { Text(L("刷新")) }
+                IOSButton(onClick = onDownload, enabled = initialized && !busy, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).height(46.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF007AFF))) { Text(L("下载 Profile")) }
+                IOSSecondaryButton(onClick=onRefresh,enabled=initialized && !busy,modifier=Modifier.weight(1f)){ Text(L("刷新")) }
             }
         }
     }
@@ -438,12 +413,10 @@ private fun EsimHeroCard(
 }
 
 @Composable private fun ReaderPanel(cardBg: Color, cardSoft: Color, textPrimary: Color, textSecondary: Color, textMuted: Color, borderColor: Color, blueSoft: Color, usbDevices: List<UsbDevice>, busy: Boolean, onInternal: () -> Unit, onDetectUsb: () -> Unit, onUsb: (UsbDevice) -> Unit) {
-    CardBlock(cardBg, borderColor) {
-        SectionTitle(L("读卡器"), L("选择内置 eSIM 或 USB 实体卡"), textPrimary, textMuted)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            ReaderButton(L("内置 eSIM"), "OMAPI", Color(0xFF007AFF), textSecondary, !busy, Modifier.weight(1f), onInternal)
-            ReaderButton(L("检测 USB"), "CCID", Color(0xFF34C759), textSecondary, !busy, Modifier.weight(1f), onDetectUsb)
-        }
+    GroupLabel(L("读卡器"))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(IOS.fill)){
+        GroupRow(R.drawable.sj_cpu,IOS.blue,L("内置 eSIM"),"OMAPI",enabled=!busy,action=onInternal)
+        GroupRow(R.drawable.sj_usb,Color(0xFF13AC56),L("检测 USB"),"CCID",divider=usbDevices.isNotEmpty(),enabled=!busy,action=onDetectUsb)
         usbDevices.forEach { dev ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(cardSoft).clickable(enabled = !busy) { onUsb(dev) }.padding(12.dp),
@@ -518,9 +491,10 @@ private fun ProfileRow(
     var showDelete by remember { mutableStateOf(false) }
     val title = profile.nickname.ifBlank { profile.name.ifBlank { profile.serviceProvider.ifBlank { "Unnamed Profile" } } }
 
-    Surface(shape = RoundedCornerShape(24.dp), color = cardBg, modifier = Modifier.fillMaxWidth().border(.7.dp, if (enabled) Color(0xFF34C759).copy(alpha = .38f) else borderColor, RoundedCornerShape(24.dp))) {
-        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    var expanded by remember(profile.iccid){mutableStateOf(false)}
+    Surface(shape=RoundedCornerShape(19.dp),color=cardBg,modifier=Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().clickable{expanded=!expanded},verticalAlignment=Alignment.CenterVertically){
                 Box(Modifier.size(44.dp).background(if (enabled) greenSoft else neutralSoft, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
                     Text(title.take(1).uppercase(), color = if (enabled) Color(0xFF16A34A) else Color(0xFF64748B), fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 }
@@ -530,7 +504,9 @@ private fun ProfileRow(
                     Text(profile.iccid, fontSize = 11.sp, color = textMuted, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 EsimPill(if (enabled) "启用" else "停用", if (enabled) Color(0xFF16A34A) else Color(0xFF64748B))
+                Glyph(if(expanded)R.drawable.sj_caret_down else R.drawable.sj_caret_right,15,IOS.sub)
             }
+            if(expanded){
             val meta = listOf(match.operatorName, match.countryIso, match.plmn).filter { it.isNotBlank() }.joinToString(" · ")
             if (meta.isNotBlank()) Text(meta, fontSize = 13.sp, color = Color(0xFF007AFF), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -539,19 +515,20 @@ private fun ProfileRow(
                 if (match.apns.isNotEmpty()) MiniInfo("APN", match.apns.first().apn, cardSoft, textMuted, textPrimary, Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = onSwitch, enabled = !busy, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(42.dp), colors = ButtonDefaults.buttonColors(containerColor = if (enabled) Color(0xFF64748B) else Color(0xFF34C759))) { Text(if (enabled) "禁用" else "启用") }
-                OutlinedButton(onClick = { showRename = true }, enabled = !busy, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(42.dp)) { Text(L("重命名")) }
-                OutlinedButton(onClick = { showDelete = true }, enabled = !busy, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(42.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF3B30))) { Text(L("删除")) }
+                IOSButton(onClick = onSwitch, enabled = !busy, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).height(42.dp), colors = ButtonDefaults.buttonColors(containerColor = if (enabled) Color(0xFF64748B) else Color(0xFF34C759))) { Text(if (enabled) "禁用" else "启用") }
+                IOSSecondaryButton(onClick={showRename=true},enabled=!busy,modifier=Modifier.weight(1f)){ Text(L("重命名")) }
+                IOSSecondaryButton(onClick = { showDelete = true }, enabled = !busy, modifier = Modifier.weight(1f),danger=true) { Text(L("删除")) }
+            }
             }
         }
     }
 
     if (showRename) {
         var nickname by remember { mutableStateOf(profile.nickname.ifBlank { profile.name }) }
-        AlertDialog(onDismissRequest = { showRename = false }, title = { Text(L("重命名 Profile")) }, text = { OutlinedTextField(value = nickname, onValueChange = { nickname = it }, label = { Text(L("昵称")) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }, confirmButton = { TextButton(onClick = { showRename = false; onRename(nickname.trim()) }, enabled = nickname.isNotBlank()) { Text(L("保存")) } }, dismissButton = { TextButton(onClick = { showRename = false }) { Text(L("取消")) } })
+        IOSAlert(onDismissRequest = { showRename = false }, title = { Text(L("重命名 Profile")) }, text = { IOSInput(value = nickname, onValueChange = { nickname = it }, label = { Text(L("昵称")) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }, confirmButton = { TextButton(onClick = { showRename = false; onRename(nickname.trim()) }, enabled = nickname.isNotBlank()) { Text(L("保存")) } }, dismissButton = { TextButton(onClick = { showRename = false }) { Text(L("取消")) } })
     }
     if (showDelete) {
-        AlertDialog(onDismissRequest = { showDelete = false }, title = { Text(L("删除 Profile？")) }, text = { Text("将删除 $title。此操作不可恢复，请确认。") }, confirmButton = { TextButton(onClick = { showDelete = false; onDelete() }) { Text("删除", color = Color(0xFFFF3B30)) } }, dismissButton = { TextButton(onClick = { showDelete = false }) { Text(L("取消")) } })
+        IOSAlert(onDismissRequest = { showDelete = false }, title = { Text(L("删除 Profile？")) }, text = { Text("将删除 $title。此操作不可恢复，请确认。") }, confirmButton = { TextButton(onClick = { showDelete = false; onDelete() }) { Text("删除", color = IOS.red) } }, dismissButton = { TextButton(onClick = { showDelete = false }) { Text(L("取消")) } })
     }
 }
 
@@ -590,31 +567,20 @@ private fun DownloadProfileDialog(
     val dark = LocalIsDark.current
     val lang = LocalAppLanguage.current
     fun c(light: Color, darkColor: Color) = if (dark) darkColor else light
-    val dialogBg = c(Color(0xFFF2F3F7), Color(0xFF1C1C1E))
-    val fieldBg = c(Color.White, Color(0xFF2C2C2E))
-    val textPrimary = c(Color(0xFF111827), Color(0xFFF5F5F7))
-    val textSecondary = c(Color(0xFF6B7280), Color(0xFF8E8E93))
-    val border = c(Color.White.copy(alpha = .86f), Color(0xFF38383A))
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = textPrimary,
-        unfocusedTextColor = textPrimary,
-        focusedLabelColor = Color(0xFF007AFF),
-        unfocusedLabelColor = textSecondary,
-        focusedContainerColor = fieldBg,
-        unfocusedContainerColor = fieldBg,
-        focusedBorderColor = Color(0xFF007AFF),
-        unfocusedBorderColor = border,
-        cursorColor = Color(0xFF007AFF)
-    )
+    val dialogBg=IOS.panel
+    val fieldBg=IOS.fill
+    val textPrimary=IOS.label
+    val textSecondary=IOS.sub
+    val border=IOS.line
 
-    Dialog(onDismissRequest = onDismiss) {
+    IOSSheet(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(28.dp),
             color = dialogBg,
             tonalElevation = 0.dp,
             modifier = Modifier.fillMaxWidth().border(.7.dp, border, RoundedCornerShape(28.dp))
         ) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(L("下载 Profile"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = textPrimary)
@@ -622,55 +588,45 @@ private fun DownloadProfileDialog(
                     }
                     TextButton(onClick = onDismiss) { Text(L("取消")) }
                 }
-                Button(
+                IOSButton(
                     onClick = { showScanner = true },
-                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF007AFF))
                 ) { Text(L("扫码二维码")) }
-                OutlinedTextField(
+                IOSInput(
                     value = raw,
                     onValueChange = { raw = it; parseLpa(it) },
                     label = { Text(L("LPA 激活码，可粘贴 LPA:1$...")) },
-                    minLines = 2,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = fieldColors,
+                    minLines = 2, singleLine = false,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                IOSInput(
                     value = smdp,
                     onValueChange = { smdp = it },
                     label = { Text(L("SM-DP+ 地址")) },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                IOSInput(
                     value = matchingId,
                     onValueChange = { matchingId = it },
                     label = { Text(L("Matching ID / 激活码")) },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                IOSInput(
                     value = confirmationCode,
                     onValueChange = { confirmationCode = it },
                     label = { Text(L("确认码，可选")) },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Surface(shape = RoundedCornerShape(16.dp), color = fieldBg, modifier = Modifier.fillMaxWidth()) {
                     Text("流程：authenticateClient → getBoundProfilePackage → STORE DATA 写卡 → 刷新 Profile。", fontSize = 12.sp, color = textSecondary, lineHeight = 17.sp, modifier = Modifier.padding(12.dp))
                 }
-                Button(
+                IOSButton(
                     onClick = { onConfirm(smdp.trim(), matchingId.trim(), confirmationCode.trim()) },
                     enabled = smdp.isNotBlank() && matchingId.isNotBlank(),
-                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF007AFF), disabledContainerColor = c(Color(0xFFE5E7EB), Color(0xFF2C2C2E)), disabledContentColor = textSecondary)
                 ) { Text(L("开始下载")) }
@@ -694,25 +650,25 @@ private fun LogViewerDialog(onDismiss: () -> Unit) {
     var text by remember { mutableStateOf(LogCollector.all()) }
     var copied by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    IOSAlert(
         onDismissRequest = onDismiss,
         title = { Text(L("eSIM 调试日志")) },
         text = {
-            Column(Modifier.heightIn(max = 520.dp)) {
+            Column(Modifier.heightIn(max = 360.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { text = LogCollector.all(); copied = false }) { Text(L("刷新")) }
-                    OutlinedButton(onClick = { LogCollector.clear(); text = ""; copied = false }) { Text(L("清除")) }
+                    IOSSecondaryButton(onClick = { text = LogCollector.all(); copied = false }) { Text(L("刷新")) }
+                    IOSSecondaryButton(onClick = { LogCollector.clear(); text = ""; copied = false }) { Text(L("清除")) }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
+                    IOSSecondaryButton(
                         onClick = {
                             clipboard.setText(AnnotatedString(text.ifBlank { tr(lang, "暂无日志") }))
                             copied = true
                         },
                         modifier = Modifier.weight(1f)
                     ) { Text(if (copied) "已复制" else "复制") }
-                    Button(
+                    IOSButton(
                         onClick = {
                             val sendText = text.ifBlank { tr(lang, "暂无日志") }
                             val intent = Intent(Intent.ACTION_SEND).apply {
@@ -731,7 +687,7 @@ private fun LogViewerDialog(onDismiss: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = text.ifBlank { tr(lang, "暂无日志") },
-                    fontSize = 11.sp,
+                    fontSize = 13.sp, color = IOS.label,
                     fontFamily = FontFamily.Monospace,
                     lineHeight = 16.sp,
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())

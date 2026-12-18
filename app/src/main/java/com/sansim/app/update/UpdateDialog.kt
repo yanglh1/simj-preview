@@ -1,4 +1,5 @@
 package com.sansim.app.update
+import com.sansim.app.ui.ios.*
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -31,12 +32,12 @@ fun UpdateDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(28.dp),
-            color = Color(0xFFF2F3F7),
+            color = IOS.panel,
             tonalElevation = 0.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                Modifier.padding(18.dp),
+                Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // Header
@@ -50,8 +51,8 @@ fun UpdateDialog(
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("发现新版本", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFF111827))
-                        Text("v${updateInfo.versionName}", fontSize = 13.sp, color = Color(0xFF007AFF))
+                        Text("发现新版本", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = IOS.label)
+                        Text("v${updateInfo.versionName}", fontSize = 13.sp, color = IOS.blue)
                     }
                 }
 
@@ -59,10 +60,10 @@ fun UpdateDialog(
                 Column(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White)
+                        .background(IOS.fill)
                         .padding(12.dp)
                 ) {
-                    Text("更新内容", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF374151))
+                    Text("更新内容", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = IOS.label)
                     Spacer(Modifier.height(8.dp))
                     Box(
                         Modifier.fillMaxWidth()
@@ -72,7 +73,7 @@ fun UpdateDialog(
                         Text(
                             text = formatChangelog(updateInfo.changelog),
                             fontSize = 14.sp,
-                            color = Color(0xFF4B5563),
+                            color = IOS.sub,
                             lineHeight = 21.sp
                         )
                     }
@@ -82,33 +83,15 @@ fun UpdateDialog(
                 Text(
                     "当前版本：v$currentVersion",
                     fontSize = 12.sp,
-                    color = Color(0xFF8A94A6),
+                    color = IOS.sub,
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center
                 )
 
                 // Buttons
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp))
-                            .background(Color.White).clickable { onDismiss() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("稍后再说", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF007AFF))
-                    }
-                    Box(
-                        Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF007AFF)).clickable {
-                                uriHandler.openUri(updateInfo.downloadUrl)
-                                onDismiss()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("立即更新", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                    }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    IOSSecondaryButton(onClick=onDismiss,modifier=Modifier.weight(1f)){Text("稍后再说")}
+                    IOSButton(onClick={uriHandler.openUri(updateInfo.downloadUrl); onDismiss()},modifier=Modifier.weight(1f)){Text("立即更新")}
                 }
             }
         }

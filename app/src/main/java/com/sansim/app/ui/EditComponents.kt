@@ -1,4 +1,5 @@
 package com.sansim.app.ui
+import com.sansim.app.ui.ios.*
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -91,35 +92,7 @@ fun TagSelector(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            BasicTextField(
-                value = customTagInput,
-                onValueChange = { customTagInput = it },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(dk(Color(0xFF1C1C1E), Color(0xFFF4F5F8)))
-                    .border(0.7.dp, dk(Color(0xFF38383A), Color(0xFFE5E7EB)), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                singleLine = true,
-                textStyle = TextStyle(
-                    fontSize = 13.sp,
-                    color = dk(Color(0xFFE5E5E7), Color(0xFF111827))
-                ),
-                cursorBrush = SolidColor(Color(0xFF007AFF)),
-                decorationBox = { inner ->
-                    Box {
-                        if (customTagInput.isEmpty()) {
-                            Text(
-                                "添加自定义标签",
-                                fontSize = 13.sp,
-                                color = Color(0xFF8A94A6)
-                            )
-                        }
-                        inner()
-                    }
-                }
-            )
+            IOSInput(customTagInput, { customTagInput = it }, Modifier.weight(1f), hint="添加自定义标签")
             Box(
                 Modifier
                     .height(36.dp)

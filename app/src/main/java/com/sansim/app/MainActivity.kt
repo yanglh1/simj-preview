@@ -1,5 +1,10 @@
 
 package com.sansim.app
+import com.sansim.app.ui.ios.*
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 
 import com.sansim.app.data.model.Country
 import com.sansim.app.data.model.Countries
@@ -73,6 +78,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -100,6 +106,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.core.content.FileProvider
 import com.sansim.app.esim.EsimScreen
+import com.sansim.app.reminder.ReminderDelivery
+import com.sansim.app.reminder.ReminderPolicy
+import com.sansim.app.reminder.SmtpConfig
+import com.sansim.app.reminder.SmtpProtocol
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.Popup
 import kotlin.concurrent.thread
@@ -128,11 +138,13 @@ class SanSimApplication: Application() { override fun onCreate(){ super.onCreate
 object DataStore {
     fun load设置(ctx:Context):App设置 {
         val p=ctx.getSharedPreferences(PREF,0); val o=JSONObject(p.getString("settings","{}")!!)
-        return App设置(o.optBoolean("dark"),o.optInt("remind天",7),o.optString("trafficUrl","https://speed.cloudflare.com/__down?bytes=10485760"),o.optDouble("trafficKb",1.0),o.optBoolean("tgEnabled"),o.optString("botToken"),o.optString("chatId"),o.optString("keepCycle","月"),o.optString("backgroundUri",""),o.optDouble("backgroundAlpha",0.72).toFloat(),o.optBoolean("reminderEnabled",true),o.optBoolean("notificationEnabled",true),o.optInt("remindHour",9),o.optInt("remindMinute",0),o.optString("language","简体中文"),o.optBoolean("emailQuickEnabled",true),o.optBoolean("smtpEnabled",false),o.optString("smtpHost",""),o.optInt("smtpPort",465),o.optString("smtpUser",""),o.optString("smtpPass",""),o.optString("smtpFrom",""),o.optString("smtpTo",""),o.optBoolean("cloudEnabled",false),o.optString("cloudUrl","https://ccs.ziranaa.top:16670"),o.optString("cloudApiKey",""),o.optBoolean("cloudTelegramEnabled",true),o.optBoolean("cloudEmailEnabled",true),o.optBoolean("cloudAutoSync",false),o.optBoolean("showFlag",true),o.optBoolean("bankCardStyle",false))
+        return App设置(o.optBoolean("dark"),o.optInt("remind天",7),o.optString("trafficUrl","https://speed.cloudflare.com/__down?bytes=10485760"),o.optDouble("trafficKb",1.0),o.optBoolean("tgEnabled"),o.optString("botToken"),o.optString("chatId"),o.optString("keepCycle","月"),o.optString("backgroundUri",""),o.optDouble("backgroundAlpha",0.72).toFloat(),o.optBoolean("reminderEnabled",true),o.optBoolean("notificationEnabled",true),o.optInt("remindHour",9),o.optInt("remindMinute",0),o.optString("language","简体中文"),o.optBoolean("emailQuickEnabled",true),o.optBoolean("smtpEnabled",false),o.optString("smtpHost",""),o.optInt("smtpPort",465),o.optString("smtpUser",""),o.optString("smtpPass",""),o.optString("smtpFrom",""),o.optString("smtpTo",""),o.optBoolean("cloudEnabled",false),o.optString("cloudUrl","").takeIf { CloudProtocol.isSecureBase(it) }.orEmpty(),o.optString("cloudApiKey",""),o.optBoolean("cloudTelegramEnabled",true),o.optBoolean("cloudEmailEnabled",true),o.optBoolean("cloudAutoSync",false),o.optBoolean("showFlag",true),o.optBoolean("bankCardStyle",false)).apply {
+            if (cloudUrl.isBlank()) { cloudEnabled=false; cloudAutoSync=false }
+        }
     }
     fun save设置(ctx:Context,s:App设置){
         val o=JSONObject().put("dark",s.dark).put("remind天",s.remind天).put("trafficUrl",s.trafficUrl).put("trafficKb",s.trafficKb).put("tgEnabled",s.tgEnabled).put("botToken",s.botToken).put("chatId",s.chatId).put("keepCycle",s.keepCycle).put("backgroundUri",s.backgroundUri).put("backgroundAlpha",s.backgroundAlpha.toDouble()).put("reminderEnabled",s.reminderEnabled).put("notificationEnabled",s.notificationEnabled).put("remindHour",s.remindHour).put("remindMinute",s.remindMinute).put("language",s.language).put("emailQuickEnabled",s.emailQuickEnabled).put("smtpEnabled",s.smtpEnabled).put("smtpHost",s.smtpHost).put("smtpPort",s.smtpPort).put("smtpUser",s.smtpUser).put("smtpPass",s.smtpPass).put("smtpFrom",s.smtpFrom).put("smtpTo",s.smtpTo).put("cloudEnabled",s.cloudEnabled).put("cloudUrl",s.cloudUrl).put("cloudApiKey",s.cloudApiKey).put("cloudTelegramEnabled",s.cloudTelegramEnabled).put("cloudEmailEnabled",s.cloudEmailEnabled).put("cloudAutoSync",s.cloudAutoSync).put("showFlag",s.showFlag).put("bankCardStyle",s.bankCardStyle)
-        ctx.getSharedPreferences(PREF,0).edit().putString("settings",o.toString()).apply(); ReminderScheduler.schedule全部(ctx)
+        ctx.getSharedPreferences(PREF,0).edit().putString("settings",o.toString()).commit(); ReminderScheduler.schedule全部(ctx)
     }
     fun normalizeLongTerm(r:PhoneNumberRecord):PhoneNumberRecord{
         if(!r.longTerm) return r
@@ -160,7 +172,16 @@ object DataStore {
         .put("websiteURL",r.websiteURL).put("cyclePaymentMinorUnits",r.cyclePaymentMinorUnits)
         .put("currencyCode",r.currencyCode).put("cardBackgroundAssetName",r.cardBackgroundAssetName)
         .put("cardColorHex",r.cardColorHex).put("cardType",r.cardType).put("sortOrder",r.sortOrder)
-    fun saveRecords(ctx:Context,list:List<PhoneNumberRecord>){ val arr=JSONArray(); list.forEach{ arr.put(recordJson(it)) }; ctx.getSharedPreferences(PREF,0).edit().putString("records",arr.toString()).apply(); ReminderScheduler.schedule全部(ctx) }
+    fun saveRecords(ctx: Context, list: List<PhoneNumberRecord>, removed: String? = null, scope: App设置? = null) {
+        val arr = JSONArray()
+        list.forEach { arr.put(recordJson(it)) }
+        val editor = ctx.getSharedPreferences(PREF,0).edit().putString("records",arr.toString())
+        if (removed != null && scope != null && isValidCloudApiKey(scope.cloudApiKey)) {
+            editor.putStringSet(accountScope(scope),pendingDeletes(ctx,scope) + removed)
+        }
+        editor.apply()
+        ReminderScheduler.schedule全部(ctx)
+    }
 }
 
 object NotificationHelper {
@@ -175,39 +196,85 @@ object NotificationHelper {
     }
 }
 object ReminderScheduler {
+    private const val SCHEDULED_IDS = "scheduled_reminder_ids"
+    private fun alarmIntent(ctx:Context,id:String,legacy:Boolean=false):Intent = Intent(ctx,ReminderReceiver::class.java).apply{
+        putExtra("id",id)
+        if(!legacy) data=Uri.parse("simj://reminder/${URLEncoder.encode(id,"UTF-8")}")
+    }
+    private fun pending(ctx:Context,id:String,legacy:Boolean=false):PendingIntent = PendingIntent.getBroadcast(
+        ctx, if(legacy) id.hashCode() else 0, alarmIntent(ctx,id,legacy), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    private fun cancelId(ctx:Context,id:String,am:AlarmManager){
+        am.cancel(pending(ctx,id)); am.cancel(pending(ctx,id,true))
+    }
     fun schedule全部(ctx:Context){
         val am=ctx.getSystemService(AlarmManager::class.java) ?: return
+        val prefs=ctx.getSharedPreferences(PREF,0)
+        val oldIds=prefs.getStringSet(SCHEDULED_IDS,emptySet())?.toSet().orEmpty()
+        val currentRecords=DataStore.loadRecords(ctx)
+        (oldIds + currentRecords.map{it.id}).forEach{cancelId(ctx,it,am)}
         val settings=DataStore.load设置(ctx)
-        if(!settings.reminderEnabled && !settings.smtpEnabled) return
-        val canExact = if (Build.VERSION.SDK_INT >= 31) am.canScheduleExactAlarms() else true
-        DataStore.loadRecords(ctx).forEach{ r->
-            val date=runCatching{LocalDate.parse(r.expireDate)}.getOrNull()?:return@forEach
-            val time=date.minusDays(settings.remind天.toLong()).atTime(settings.remindHour.coerceIn(0,23),settings.remindMinute.coerceIn(0,59)).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            if(time>System.currentTimeMillis()){
-                val pi=PendingIntent.getBroadcast(ctx,r.id.hashCode(),Intent(ctx,ReminderReceiver::class.java).putExtra("id",r.id),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                runCatching{
-                    if(canExact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,time,pi)
-                    else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,time,pi)
-                }
+        val newIds=linkedSetOf<String>()
+        val hasLocalDelivery=settings.notificationEnabled || settings.tgEnabled || settings.smtpEnabled
+        if(settings.reminderEnabled && hasLocalDelivery){
+            val now=System.currentTimeMillis()
+            val canExact=if(Build.VERSION.SDK_INT>=31) am.canScheduleExactAlarms() else true
+            DataStore.loadRecords(ctx).forEach{ r->
+                if(!ReminderDelivery.hasPendingDelivery(ctx,r,settings)) return@forEach
+                val trigger=ReminderPolicy.nextTrigger(r.expireDate,settings.remind天,settings.remindHour,settings.remindMinute,now,ZoneId.systemDefault()) ?: return@forEach
+                cancelId(ctx,r.id,am)
+                val pi=pending(ctx,r.id)
+                val scheduled=runCatching{
+                    if(canExact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,pi)
+                    else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,pi)
+                }.recoverCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,pi) }.isSuccess
+                if(scheduled) newIds.add(r.id)
             }
         }
+        prefs.edit().putStringSet(SCHEDULED_IDS,newIds).apply()
     }
 }
 class ReminderReceiver: BroadcastReceiver(){ override fun onReceive(ctx:Context,intent:Intent){
-    val id=intent.getStringExtra("id"); val r=DataStore.loadRecords(ctx).firstOrNull{it.id==id}?:return
-    val s=DataStore.load设置(ctx)
+    val id=intent.getStringExtra("id") ?: return
+    val s=runCatching{DataStore.load设置(ctx)}.getOrNull() ?: return
+    val r=runCatching{DataStore.loadRecords(ctx).firstOrNull{it.id==id}}.getOrNull() ?: return
+    if(!s.reminderEnabled || !ReminderPolicy.shouldDeliver(r.expireDate,s.remind天,s.remindHour,s.remindMinute,System.currentTimeMillis(),ZoneId.systemDefault())){
+        ReminderScheduler.schedule全部(ctx)
+        return
+    }
     val subject="simJ 号码到期提醒：${r.operator.ifBlank{r.countryName}} ${r.countryCode} ${formatNumber(r.number)}"
     val body=buildEmailBody(r,s)
     val msg="${r.flag} ${r.countryCode} ${formatNumber(r.number)} 将于 ${r.expireDate} 到期"
     if(s.notificationEnabled){
-        val emailIntent=if(s.emailQuickEnabled) makeEmailIntent(s.smtpTo,subject,body) else null
-        NotificationHelper.notify(ctx,r.id.hashCode(),"号码即将到期",msg,emailIntent)
+        val prefs=ctx.getSharedPreferences(PREF,Context.MODE_PRIVATE)
+        val receipt=ReminderDelivery.localReceiptKey(r.id,r.expireDate)
+        if(!prefs.getBoolean(receipt,false)){
+            val emailIntent=if(s.emailQuickEnabled) makeEmailIntent(s.smtpTo,subject,body) else null
+            if(runCatching{NotificationHelper.notify(ctx,r.id.hashCode(),"号码即将到期",msg,emailIntent)}.isSuccess){
+                prefs.edit().putBoolean(receipt,true).commit()
+            }
+        }
     }
-    if(s.tgEnabled) sendTelegram(s.botToken,s.chatId,"⏰ Sim Jiang 到期提醒\n$msg")
-    if(s.smtpEnabled) sendSmtpMail(s,subject,body)
+    ReminderDelivery.enqueue(ctx,r,s)
 } }
 class BootReceiver: BroadcastReceiver(){ override fun onReceive(ctx:Context,intent:Intent){ ReminderScheduler.schedule全部(ctx) } }
-fun sendTelegram(token:String,chatId:String,text:String){ if(token.isBlank()||chatId.isBlank()) return; thread { runCatching{ val u="https://api.telegram.org/bot$token/sendMessage?chat_id=${URLEncoder.encode(chatId,"UTF-8")}&text=${URLEncoder.encode(text,"UTF-8")}"; (URL(u).openConnection() as HttpURLConnection).apply{connectTimeout=8000;readTimeout=8000}.inputStream.close() } } }
+fun sendTelegram(token:String,chatId:String,text:String){
+    if(token.isBlank()||chatId.isBlank()) return
+    thread {
+        runCatching{
+            val data="chat_id=${URLEncoder.encode(chatId,"UTF-8")}&text=${URLEncoder.encode(text,"UTF-8")}".toByteArray(Charsets.UTF_8)
+            val connection=(URL("https://api.telegram.org/bot$token/sendMessage").openConnection() as HttpURLConnection)
+            try{
+                connection.requestMethod="POST"; connection.instanceFollowRedirects=false; connection.connectTimeout=8000; connection.readTimeout=8000; connection.doOutput=true
+                connection.setRequestProperty("Content-Type","application/x-www-form-urlencoded; charset=utf-8")
+                connection.setFixedLengthStreamingMode(data.size); connection.outputStream.use{it.write(data)}
+                if(connection.responseCode !in 200..299) return@runCatching
+                val stream=connection.inputStream; val bytes=stream.readBytes(); stream.close()
+                JSONObject(String(bytes,Charsets.UTF_8)).optBoolean("ok",false)
+            }finally{ connection.disconnect() }
+        }
+    }
+}
 fun buildEmailBody(r:PhoneNumberRecord,s:App设置):String = """
 Sim Jiang 到期提醒
 
@@ -233,33 +300,30 @@ fun sendSmtpMail(s:App设置,subject:String,body:String,onResult:((Boolean,Strin
     fun done(ok:Boolean,msg:String){ onResult?.let{ Handler(Looper.getMainLooper()).post{ it(ok,msg) } } }
     if(!s.smtpEnabled || s.smtpHost.isBlank() || s.smtpUser.isBlank() || s.smtpPass.isBlank() || s.smtpTo.isBlank()) { done(false,"SMTP 未配置完整"); return }
     thread{
-        val res=runCatching{
-            val port=s.smtpPort.coerceIn(1,65535)
-            val socket=(SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(s.smtpHost,port)
-            val reader=socket.getInputStream().bufferedReader(Charsets.UTF_8)
-            val writer=socket.getOutputStream().bufferedWriter(Charsets.UTF_8)
-            fun readResp():String = reader.readLine() ?: ""
-            fun cmd(x:String):String{ writer.write(x+"\r\n"); writer.flush(); return readResp() }
-            readResp()
-            cmd("EHLO simjiang.local")
-            cmd("AUTH LOGIN")
-            cmd(smtpB64(s.smtpUser))
-            cmd(smtpB64(s.smtpPass))
+        runCatching{
             val from=s.smtpFrom.ifBlank{s.smtpUser}
-            cmd("MAIL FROM:<$from>")
-            cmd("RCPT TO:<${s.smtpTo}>")
-            cmd("DATA")
-            val mail="From: $from\r\nTo: ${s.smtpTo}\r\nSubject: =?UTF-8?B?${smtpB64(subject)}?=\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n$body\r\n."
-            cmd(mail)
-            cmd("QUIT")
-            socket.close()
-            true
-        }
-        res.onSuccess{ done(true,"测试邮件已提交 SMTP") }.onFailure{ done(false,"发送失败：${it.javaClass.simpleName}: ${it.message}") }
+            SmtpProtocol.deliver(SmtpConfig(s.smtpHost,s.smtpPort,s.smtpUser,s.smtpPass,from,s.smtpTo),subject,body)
+        }.onSuccess{done(it.accepted,"测试邮件已提交 SMTP")}.onFailure{done(false,"发送失败：${it.javaClass.simpleName}: ${it.message}")}
     }
 }
 
-class MainActivity: ComponentActivity(){ private val req=registerForActivityResult(ActivityResultContracts.RequestPermission()){}; override fun onCreate(b:Bundle?){ super.onCreate(b); if(Build.VERSION.SDK_INT>=33) req.launch(Manifest.permission.POST_NOTIFICATIONS); setContent{ App(this) } } }
+class MainActivity: ComponentActivity() {
+    private val req = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) runCatching { ReminderScheduler.schedule全部(this) }
+    }
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        if (Build.VERSION.SDK_INT >= 33) req.launch(Manifest.permission.POST_NOTIFICATIONS)
+        setContent { App(this) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Also covers returning from the system notification settings page.
+        runCatching { ReminderScheduler.schedule全部(this) }
+    }
+}
 
 @Composable fun App(ctx:Context){
     var settings by remember{ mutableStateOf(DataStore.load设置(ctx)) }
@@ -274,17 +338,22 @@ class MainActivity: ComponentActivity(){ private val req=registerForActivityResu
     var search by remember{ mutableStateOf("") }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     val currentVersion = try { ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName ?: "0.0.0" } catch(_:Exception) { "0.0.0" }
-    val colors=if(settings.dark) darkColorScheme(primary=Color(0xFF0A84FF),background=Color(0xFF0B0F17),surface=Color(0xFF151922)) else lightColorScheme(primary=Color(0xFF007AFF),background=Color(0xFFF4F5F7),surface=Color.White)
     val lang = settings.language
     fun tx(key:String)=tr(lang,key)
+    val syncGeneration = remember { java.util.concurrent.atomic.AtomicLong() }
     fun autoCloudSync(rs:List<PhoneNumberRecord>, st:App设置){
-        if(st.cloudEnabled && st.cloudAutoSync && cleanCloudApiKey(st.cloudApiKey).isNotBlank() && rs.isNotEmpty()){
-            cloudGet(st,"/api/sync"){ok,msg->
-                if(ok || msg.contains("404") || msg.contains("暂无") || msg.contains("no cloud data",true)){
-                    val (cloudRecords,cloudSettings)=if(ok) parseCloudPayloadResponse(msg) else Pair(emptyList<PhoneNumberRecord>(),null)
-                    val merged=mergeRecords(cloudRecords,rs)
-                    val mergedSettings=mergeCloudSettings(st,cloudSettings)
-                    cloudPost(mergedSettings,"/api/sync",cloudPayload(merged,mergedSettings)){okSync,_-> if(okSync) cloudPost(mergedSettings,"/api/check-now",cloudPayload(merged,mergedSettings)){_,_->} }
+        val generation = syncGeneration.incrementAndGet()
+        if(!st.cloudEnabled || !st.cloudAutoSync || !isValidCloudApiKey(st.cloudApiKey)) return
+        if(rs.isEmpty() && pendingDeletes(ctx,st).isEmpty()) return
+        val account = accountScope(st)
+        cloudGet(st,"/api/sync"){ok,msg->
+            if(generation != syncGeneration.get() || accountScope(settings) != account) return@cloudGet
+            val snapshot = if (ok) parseCloudPayloadResponse(msg,account) else null
+            if(snapshot == null) { toolMessage="自动同步中止，请检查云端连接及数据格式"; return@cloudGet }
+            pushSnapshot(ctx,snapshot,rs,st) { accepted,detail ->
+                if(generation == syncGeneration.get()) {
+                    if(accepted) cloudPost(st,"/api/check-now","{}"){_,_->}
+                    else toolMessage="自动同步未完成：" + detail.take(180)
                 }
             }
         }
@@ -298,7 +367,7 @@ class MainActivity: ComponentActivity(){ private val req=registerForActivityResu
         DataStore.saveRecords(ctx,records)
         autoCloudSync(records,settings)
     }
-    MaterialTheme(colors){
+    IOSTheme(settings.dark){
     LaunchedEffect(Unit) {
         val now = System.currentTimeMillis()
         val prefs = ctx.getSharedPreferences("update_prefs",0)
@@ -321,12 +390,16 @@ class MainActivity: ComponentActivity(){ private val req=registerForActivityResu
                     edit=null
                 }, onDelete={r->
                     records=records.filter{it.id!=r.id}
-                    DataStore.saveRecords(ctx,records); autoCloudSync(records,settings)
+                    DataStore.saveRecords(ctx,records,r.id,settings); autoCloudSync(records,settings)
                     edit=null
                 })
             } else {
-                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)){
-                    if (screen != "esim") {
+                val backdrop = rememberBackdrop()
+                val density = LocalDensity.current
+                var bottomPx by remember { mutableIntStateOf(0) }
+                var topPx by remember { mutableIntStateOf(0) }
+                val home = screen == "home"
+                val header: @Composable () -> Unit = {
                         SimHubTopBar(screen,settings.dark,{ settings=settings.copy(dark=!settings.dark); DataStore.save设置(ctx,settings) },search,{ search=it }){ target->
                             when(target){
                                 "add" -> edit=PhoneNumberRecord()
@@ -335,14 +408,21 @@ class MainActivity: ComponentActivity(){ private val req=registerForActivityResu
                                 else -> screen=target
                             }
                         }
-                    }
-                    Box(Modifier.weight(1f).fillMaxWidth()){
-                        when(screen){
-                            "home"->Home(ctx,records,settings,search,filter,sortMode,{filter=it},{sortMode=when(sortMode){"自定义"->"到期近";"到期近"->"到期远";else->"自定义"}},{edit=PhoneNumberRecord()},{edit=it},{r->records=records.filter{it.id!=r.id};DataStore.saveRecords(ctx,records); autoCloudSync(records,settings)},{dial(ctx,it)},{trafficTarget=it},{r,months->val nr=r.copy(expireDate=(runCatching{LocalDate.parse(r.expireDate)}.getOrNull()?:LocalDate.now()).plusDays(months.toLong()).toString());records=records.map{if(it.id==r.id)nr else it};DataStore.saveRecords(ctx,records); autoCloudSync(records,settings)},{ids->reorderRecordsById(ids)})
+                }
+                val bottom = with(density) { bottomPx.toDp() }
+                val top = with(density) { topPx.toDp() }
+                Box(Modifier.fillMaxSize().background(if(settings.dark || screen=="settings") IOS.bg else Color.White)) {
+                  CompositionLocalProvider(LocalBarSpace provides bottom, LocalHeadSpace provides top, LocalPageCapture provides backdrop) {
+                    Column(Modifier.fillMaxSize().capturePage(backdrop).edgeLight(home)) {
+                        if (!home && screen != "esim") header()
+                        Box(Modifier.weight(1f).fillMaxWidth()){
+                        AnimatedContent(targetState=screen,transitionSpec={fadeIn(tween(160)) togetherWith fadeOut(tween(110))},label="tabs"){ page ->
+                        when(page){
+                            "home"->Home(ctx,records,settings,search,filter,sortMode,{filter=it},{sortMode=it},{edit=PhoneNumberRecord()},{edit=it},{r->records=records.filter{it.id!=r.id};DataStore.saveRecords(ctx,records,r.id,settings); autoCloudSync(records,settings)},{dial(ctx,it)},{trafficTarget=it},{r,months->val nr=r.copy(expireDate=(runCatching{LocalDate.parse(r.expireDate)}.getOrNull()?:LocalDate.now()).plusDays(months.toLong()).toString());records=records.map{if(it.id==r.id)nr else it};DataStore.saveRecords(ctx,records); autoCloudSync(records,settings)},{ids->reorderRecordsById(ids)})
                             "keep"->KeepPage(records,{r,m-> val nr=r.copy(expireDate=(runCatching{LocalDate.parse(r.expireDate)}.getOrNull()?:LocalDate.now()).plusDays(m.toLong()).toString()); records=records.map{if(it.id==r.id)nr else it}; DataStore.saveRecords(ctx,records); autoCloudSync(records,settings)})
-                            "tools"->ToolsPage(ctx,settings,records,{trafficTarget=it},{dial(ctx,it)},{ exportDialog="json" to exportRecordsJson(records,settings) },{ exportDialog="csv" to exportRecordsCsv(records) },{ text-> val (imported,importedSettings)=parseRecordsAndSettings(text); if(imported.isNotEmpty()){ records=imported; DataStore.saveRecords(ctx,records); if(importedSettings!=null){ settings=importedSettings; DataStore.save设置(ctx,settings) }; autoCloudSync(records,settings); toolMessage=tx("导入完成")+"：${records.size} "+tx("个号码")+(if(importedSettings!=null) " + "+tx("配置已恢复") else "") } else toolMessage=tx("导入失败：未识别 JSON/CSV 数据") })
-                            "settings"->{
-                                设置Page(ctx,settings,records,currentVersion=currentVersion,onUpdateCheck={
+                            "tools"->ToolsPage(ctx,settings,records,{trafficTarget=it},{dial(ctx,it)},{ exportDialog="json" to exportRecordsJson(records,settings) },{ exportDialog="csv" to exportRecordsCsv(records) },{ text-> val (imported,importedSettings)=parseRecordsAndSettings(text); if(imported.isNotEmpty()){ records=imported; DataStore.saveRecords(ctx,records); if(importedSettings!=null){ settings=importedSettings; DataStore.save设置(ctx,settings) }; autoCloudSync(records,settings); toolMessage=tx("导入完成")+"：${records.size} "+tx("个号码")+(if(importedSettings!=null) " + "+tx("配置已恢复") else "") } else toolMessage=tx("导入失败：未识别 JSON/CSV 数据") },onImportSimHub={imported->records=imported;DataStore.saveRecords(ctx,records);autoCloudSync(records,settings);toolMessage=tx("SimHub 导入完成")+"：${records.size} "+tx("个号码")},onCloud={screen="cloud"})
+                            "settings", "cloud"->{
+                                设置Page(ctx,settings,records,openCloud=page=="cloud",currentVersion=currentVersion,onUpdateCheck={
                                     kotlin.concurrent.thread {
                                         val info = runCatching { kotlinx.coroutines.runBlocking { UpdateChecker.check(currentVersion) } }.getOrNull()
                                         if (info != null) { updateInfo = info }
@@ -352,25 +432,38 @@ class MainActivity: ComponentActivity(){ private val req=registerForActivityResu
                             "countries"->CountryPage()
                             "esim"->EsimScreen()
                         }
-                        updateInfo?.let { info -> UpdateDialog(currentVersion = currentVersion, updateInfo = info, onDismiss = { updateInfo = null }) }
+                        }
+                          updateInfo?.let { info -> UpdateDialog(currentVersion = currentVersion, updateInfo = info, onDismiss = { updateInfo = null }) }
+                        }
                     }
-                    SimHubBottomNav(screen){ screen=it }
+                  }
+                  CompositionLocalProvider(LocalBackdrop provides backdrop) {
+                    if (home) {
+                        val veil = if(settings.dark) Color(0xff0a101b) else Color(0xfff7fbff)
+                        Column(Modifier.fillMaxWidth().onSizeChanged { topPx = it.height }
+                            .background(Brush.verticalGradient(listOf(veil.copy(.77f),veil.copy(.44f),veil.copy(.26f))))) { header() }
+                    }
+                    Box(Modifier.align(Alignment.BottomCenter).onSizeChanged { bottomPx = it.height }) {
+                        SimHubBottomNav(screen){ screen=it }
+                    }
+                  }
                 }
             }
         }
-        }
-    }
     if(trafficTarget!=null) TrafficDialog(ctx,trafficTarget!!,settings,{trafficTarget=null})
     toolMessage?.let { msg ->
         IOSInfoDialog(L("操作结果"),msg){toolMessage=null}
     }
     exportDialog?.let { item -> ExportDataDialog(ctx,item.first,item.second){exportDialog=null} }
+        }
+    }
 }
 
 @Composable fun Header(screen:String,on:(String)->Unit){ SimHubTopBar(screen,false,{},"",{},on) }
 
 @Composable fun IOSInfoDialog(title:String,message:String,onDismiss:()->Unit){
-    Dialog(onDismissRequest=onDismiss){ Surface(shape=RoundedCornerShape(24.dp),color=Color(0xFFF2F3F7)){ Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp),horizontalAlignment=Alignment.CenterHorizontally){ Text(title,fontSize=20.sp,fontWeight=FontWeight.Bold,color=Color(0xFF111827)); Text(message,fontSize=13.sp,color=Color(0xFF374151)); Button(onDismiss,modifier=Modifier.fillMaxWidth().height(48.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF007AFF))){Text(L("好"))} } } }
+    IOSAlert(onDismissRequest=onDismiss,title={ Text(title) },text={ Text(message) },
+        confirmButton={ TextButton(onClick=onDismiss, modifier=Modifier.fillMaxWidth()){ Text(L("好")) } })
 }
 
 @Composable fun ExportDataDialog(ctx:Context,type:String,content:String,onDismiss:()->Unit){
@@ -378,17 +471,17 @@ class MainActivity: ComponentActivity(){ private val req=registerForActivityResu
     val ext=if(type=="csv") "csv" else "json"
     val title=if(type=="csv") L("导出 CSV") else L("导出 JSON")
     val exportFileTitle=L("导出文件")
-    Dialog(onDismissRequest=onDismiss){
-        Surface(shape=RoundedCornerShape(26.dp),color=Color(0xFFF2F3F7),modifier=Modifier.fillMaxWidth()){
-            Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                Text(title,fontSize=21.sp,fontWeight=FontWeight.Bold,color=Color(0xFF111827))
-                Text(L("可以复制到剪贴板，也可以生成文件并调用系统分享。"),fontSize=13.sp,color=Color(0xFF8A94A6))
-                Box(Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha=.86f)).border(.7.dp,Color.White,RoundedCornerShape(16.dp)).verticalScroll(rememberScrollState()).padding(12.dp)){
-                    Text(content,fontSize=11.sp,color=Color(0xFF374151),lineHeight=16.sp)
+    IOSSheet(onDismissRequest=onDismiss){
+        Surface(shape=RoundedCornerShape(26.dp),color=IOS.panel,modifier=Modifier.fillMaxWidth()){
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                Text(title,fontSize=21.sp,fontWeight=FontWeight.Bold,color=IOS.label)
+            Text(if(type=="csv") "CSV 可能包含号码、EID 和激活码，分享前请检查。" else "完整 JSON 为明文，可能包含云端 Key、TG 和邮件凭据、eSIM 激活码。请勿公开分享。",fontSize=13.sp,color=Color(0xFFD35400))
+                Box(Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(16.dp)).background(IOS.fill).border(.7.dp,IOS.line,RoundedCornerShape(16.dp)).verticalScroll(rememberScrollState()).padding(12.dp)){
+                    Text(content,fontSize=11.sp,color=IOS.label,lineHeight=16.sp)
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    Button({ clipboard.setText(AnnotatedString(content)) },modifier=Modifier.weight(1f).height(46.dp),shape=RoundedCornerShape(15.dp),colors=ButtonDefaults.buttonColors(containerColor=Color.White,contentColor=Color(0xFF007AFF))){Text(L("复制"))}
-                    Button({ shareExportFile(ctx,"simJ-export-${System.currentTimeMillis()}.$ext",if(ext=="csv") "text/csv" else "application/json",content,exportFileTitle) },modifier=Modifier.weight(1f).height(46.dp),shape=RoundedCornerShape(15.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF007AFF))){Text(L("导出文件"))}
+                    IOSButton({ clipboard.setText(AnnotatedString(content)) },modifier=Modifier.weight(1f).height(46.dp),shape=RoundedCornerShape(15.dp),colors=ButtonDefaults.buttonColors(containerColor=IOS.fill,contentColor=IOS.blue)){Text(L("复制"))}
+                    IOSButton({ shareExportFile(ctx,"simJ-export-${System.currentTimeMillis()}.$ext",if(ext=="csv") "text/csv" else "application/json",content,exportFileTitle) },modifier=Modifier.weight(1f).height(46.dp),shape=RoundedCornerShape(15.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF007AFF))){Text(L("导出文件"))}
                 }
                 TextButton(onDismiss,modifier=Modifier.align(Alignment.CenterHorizontally)){Text(L("关闭"))}
             }
@@ -409,45 +502,109 @@ fun shareExportFile(ctx:Context,fileName:String,mime:String,content:String,title
 
 
 
+@Composable fun GlassBar(modifier:Modifier=Modifier,content:@Composable RowScope.()->Unit){
+    Row(modifier.frostedSurface(),verticalAlignment=Alignment.CenterVertically,content=content)
+}
 @Composable fun SimHubTopBar(screen:String,dark:Boolean,onToggleDark:()->Unit,search:String,onSearch:(String)->Unit,on:(String)->Unit){
-    val bg=if(dark) Color(0xFF0B0F17) else Color(0xFFF4F6FA)
-    val surface=if(dark) Color(0xFF151922) else Color.White
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    Column(Modifier.fillMaxWidth().background(bg).padding(start=18.dp,end=18.dp,top=statusBarTop+8.dp,bottom=6.dp)){
-        if(screen=="home"){
-            // search bar + dark mode toggle on same row
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                TextField(value=search,onValueChange=onSearch,modifier=Modifier.weight(1f).heightIn(min=36.dp).clip(RoundedCornerShape(12.dp)),singleLine=true,
-                    placeholder={Text(L("搜索运营商、国家或号码"),fontSize=13.sp,color=Color(0xFF8E8E93),maxLines=1,overflow=TextOverflow.Ellipsis)},leadingIcon={Canvas(Modifier.size(16.dp)){drawCircle(Color(0xFF8E8E93),radius=size.width/2-1.dp.toPx(),style=Stroke(1.5.dp.toPx()));drawLine(Color(0xFF8E8E93),Offset(size.width*.65f,size.height*.65f),Offset(size.width*.85f,size.height*.85f),strokeWidth=1.5.dp.toPx())}},
-                    colors=TextFieldDefaults.colors(focusedContainerColor=surface,unfocusedContainerColor=surface,focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
-                IconCircle(if(dark) "M" else "S",onToggleDark)
+    var menu by remember(screen){mutableStateOf(false)}
+    if(screen=="home") {
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=16.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
+            GlassBar { Box(Modifier.size(40.dp).clickable(onClick=onToggleDark),contentAlignment=Alignment.Center){Glyph(R.drawable.sj_circle_half,23,description=L(if(dark) "浅色模式" else "深色模式"))} }
+            Spacer(Modifier.weight(1f))
+            GlassBar {
+                listOf(Triple(R.drawable.sj_qr_code,"eSIM","esim"),Triple(R.drawable.sj_cards,L("保号"),"keep"),Triple(R.drawable.sj_plus,L("添加号码"),"add"),Triple(R.drawable.sj_dots_three,L("更多"),"menu")).forEach{(id,title,dest)->
+                    Box(Modifier.size(44.dp,40.dp).clickable{if(dest=="menu") menu=true else on(dest)},contentAlignment=Alignment.Center){
+                        Glyph(id,24,description=title)
+                        if(dest=="menu") DropdownMenu(expanded=menu,onDismissRequest={menu=false},containerColor=IOS.panel){
+                            listOf("grid" to "国家和地区","tools" to "工具","settings" to "设置").forEach{(key,text)->DropdownMenuItem(text={Text(L(text))},onClick={menu=false;on(key)})}
+                        }
+                    }
+                }
             }
-        }else{
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                Text(when(screen){"tools"->L("工具");"settings"->L("设置");"esim"->"eSIM";else->L("号码")},fontSize=26.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),color=if(dark) Color.White else Color(0xFF111827))
+        }
+        IOSInput(search,onSearch,Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=4.dp).frostedSurface(IOS.control),hint=L("搜索运营商、国家或号码"),search=true)
+    }else{
+        val title=when(screen){"tools"->"工具";"keep"->"保号";"countries"->"国家和地区";else->"设置"}
+        IOSHeader(L(title)) { if(screen=="tools") GlassBar{Box(Modifier.size(40.dp).clickable{menu=true},contentAlignment=Alignment.Center){
+            Glyph(R.drawable.sj_dots_three,25,description=L("更多"))
+            DropdownMenu(expanded=menu,onDismissRequest={menu=false},containerColor=IOS.panel){
+                DropdownMenuItem(text={Text(L("保号"))},onClick={menu=false;on("keep")})
+                DropdownMenuItem(text={Text(L("国家和地区"))},onClick={menu=false;on("grid")})
             }
+        }} }
+    }
+}
+@Composable private fun ChoicePill(mod:Modifier,icon:Int,title:String,choices:List<Pair<String,String>>,select:(String)->Unit){
+    var expanded by remember{mutableStateOf(false)}
+    Box(mod){
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(IOS.fill).clickable{expanded=true}.heightIn(min=35.dp).padding(horizontal=9.dp),verticalAlignment=Alignment.CenterVertically){
+            Glyph(icon,17,IOS.label);Text(title,Modifier.weight(1f),fontSize=14.sp,fontWeight=FontWeight.Medium,color=IOS.label,maxLines=1,overflow=TextOverflow.Ellipsis,textAlign=TextAlign.Center);Glyph(R.drawable.sj_caret_down,12,IOS.sub)
+        }
+        DropdownMenu(expanded=expanded,onDismissRequest={expanded=false},containerColor=IOS.panel){
+            choices.forEach{(key,name)->DropdownMenuItem(text={Text(name,maxLines=1,overflow=TextOverflow.Ellipsis)},onClick={expanded=false;select(key)})}
         }
     }
 }
-
-@Composable fun IconCircle(text:String,onClick:()->Unit){
-    Box(Modifier.size(34.dp).clip(RoundedCornerShape(17.dp)).background(Color.White.copy(alpha=.92f)).border(.6.dp,Color(0xFFE5E7EB),RoundedCornerShape(17.dp)).clickable{onClick()},contentAlignment=Alignment.Center){Text(text,fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=Color(0xFF374151))}
-}
-
-@Composable fun FilterToolRow(filter:String,sortMode:String,onFilter:(String)->Unit,onSort:()->Unit,count:Int){
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
-        Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
-            FilterTool("≡",filter,Modifier.height(30.dp)){onFilter(when(filter){"全部"->"正常";"正常"->"即将到期";"即将到期"->"已过期";else->"全部"})}
-            FilterTool("↕",when(sortMode){"自定义"->"自定义";"到期近"->L("近到远");else->L("远到近")},Modifier.height(30.dp)){onSort()}
-            Box(Modifier.height(30.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF93C5FD).copy(alpha=.25f)).clickable{}.padding(horizontal=10.dp),contentAlignment=Alignment.Center){Text("$count",fontSize=12.sp,fontWeight=FontWeight.Bold,color=Color(0xFF3B82F6))}
-        }
+private fun PhoneNumberRecord.tagList()=tags.split(',', '，').map{it.trim()}.filter{it.isNotBlank()}
+@Composable private fun FilterToolRow(filter:String,sortMode:String,onFilter:(String)->Unit,onSort:(String)->Unit,count:Int,tags:List<String>,selectedTag:String,onTag:(String)->Unit){
+    Row(Modifier.fillMaxWidth().padding(vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(7.dp)){
+        ChoicePill(Modifier.weight(1f),R.drawable.sj_funnel_simple,L(filter),listOf("全部","正常","即将到期","已过期").map{it to L(it)},onFilter)
+        ChoicePill(Modifier.weight(1.27f),R.drawable.sj_tag_simple,if(selectedTag.isBlank()) L("全部标签") else selectedTag,listOf("" to L("全部标签"))+tags.map{it to it},onTag)
+        ChoicePill(Modifier.weight(.94f),R.drawable.sj_arrows_down_up,L("排序"),listOf("自定义" to L("自定义"),"到期近" to L("近到远"),"到期远" to L("远到近")),onSort)
+    }
+    Row(Modifier.fillMaxWidth().padding(start=3.dp,end=4.dp,top=5.dp),verticalAlignment=Alignment.CenterVertically){
+        Glyph(R.drawable.sj_calendar_blank,16,IOS.sub);Spacer(Modifier.width(6.dp))
+        Text(L(when(sortMode){"到期远"->"到期时间 ↓";"到期近"->"到期时间 ↑";else->"自定义"}),Modifier.weight(1f),fontSize=13.sp,color=IOS.sub,lineHeight=18.sp)
+        Text("$count "+L("张卡片"),fontSize=13.sp,color=IOS.sub,lineHeight=18.sp)
     }
 }
 
-@Composable fun FilterTool(icon:String,text:String,m:Modifier,onClick:()->Unit){
-    Row(m.height(30.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF3B82F6)).clickable{onClick()}.padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center){Text(icon,fontSize=11.sp,color=Color.White);Spacer(Modifier.width(4.dp));Text(text,fontSize=11.sp,fontWeight=FontWeight.SemiBold,color=Color.White,maxLines=1)}
+@Composable private fun CompactFace(r:PhoneNumberRecord,days:Long?,remindDays:Int,showFlag:Boolean,dark:Boolean,sorting:Boolean){
+    val iso=remember(r.countryCode,r.countryName){ Countries.list.firstOrNull{it.code==r.countryCode && it.name==r.countryName}?.iso ?: Countries.list.firstOrNull{it.code==r.countryCode}?.iso }
+    val logo=remember(r.operator,iso){ val name=OperatorDatabase.find(r.operator,iso)?.carrierName ?: r.operator
+        OperatorLogoAssets.assetFor(name,iso).ifBlank{OperatorLogoAssets.assetFor(r.operator,iso)}.removePrefix("file:///android_asset/") }
+    val bitmap=if(logo.isNotBlank()) rememberAssetBitmap(logo) else null
+    val label=r.tagList().firstOrNull().orEmpty()
+    val color=when{days==null->IOS.sub;days<0->IOS.red;days<=remindDays->Color(0xFFFF9500);else->IOS.green}
+    val status=when{days==null->IOS.sub;days<0->IOS.red;days<=remindDays->if(dark)color else Color(0xFFB55700);else->if(dark)color else Color(0xFF087B43)}
+    val cycle=remember(r.startDate,r.expireDate,r.cycleDays){ runCatching{ LocalDate.parse(r.expireDate).toEpochDay()-LocalDate.parse(r.startDate).toEpochDay() }.getOrNull()?.takeIf{it>0} ?: r.cycleDays.coerceAtLeast(1).toLong() }
+    var hidden by remember(r.number){ mutableStateOf(true) }
+    val panel=IOS.panel
+    if(showFlag){
+        Box(Modifier.fillMaxSize(),contentAlignment=Alignment.CenterEnd){
+            Box(Modifier.fillMaxWidth(.43f).fillMaxHeight()){
+                FlagArtPanel(r,Modifier.fillMaxSize().graphicsLayer(alpha=if(dark).46f else .62f),false)
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(panel,panel.copy(alpha=.12f),Color.Transparent))).background(Brush.verticalGradient(0f to Color.Transparent,.4f to panel.copy(alpha=.1f),.78f to panel.copy(alpha=.94f),1f to panel)))
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal=12.dp,vertical=7.dp),verticalArrangement=Arrangement.SpaceBetween){
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(if(bitmap!=null)Color.White else IOS.fill),contentAlignment=Alignment.Center){
+                if(bitmap!=null) Image(bitmap,null,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+                else Text(r.flag.ifBlank{r.operator.take(1)},fontSize=18.sp,maxLines=1,color=IOS.label)
+            }
+            Text(r.operator.ifBlank{r.countryName},Modifier.weight(1f,fill=false),fontSize=17.sp,lineHeight=21.sp,fontWeight=FontWeight.Bold,color=IOS.label,maxLines=1,overflow=TextOverflow.Ellipsis)
+            if(r.operator.isNotBlank()) Text(r.countryName,Modifier.widthIn(max=76.dp),fontSize=13.sp,lineHeight=17.sp,color=IOS.sub,maxLines=1,overflow=TextOverflow.Ellipsis)
+            if(label.isNotEmpty()) Text(label,Modifier.widthIn(max=67.dp).background(IOS.blue.copy(alpha=.13f),RoundedCornerShape(6.dp)).padding(horizontal=6.dp,vertical=1.dp),fontSize=11.sp,lineHeight=16.sp,color=IOS.blue,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
+            if(sorting) Glyph(R.drawable.sj_arrows_down_up,17,IOS.label)
+        }
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Glyph(if(days==null || days<=remindDays) R.drawable.sj_warning_circle else R.drawable.sj_check_circle,18,color)
+            if(days!=null) Text(r.expireDate.replace("-",".")+" "+L("到期"),Modifier.weight(1f,false),fontSize=14.sp,lineHeight=18.sp,fontWeight=FontWeight.Medium,maxLines=1,color=IOS.label,overflow=TextOverflow.Ellipsis)
+            Text(expireText(LocalAppLanguage.current,days),color=status,fontWeight=FontWeight.SemiBold,fontSize=14.sp,lineHeight=18.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+        }
+        Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(IOS.line.copy(alpha=.65f))){
+            if(days!=null && days>0) Box(Modifier.fillMaxWidth((days.toFloat()/cycle).coerceIn(.015f,1f)).fillMaxHeight().background(color))
+        }
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Glyph(R.drawable.sj_phone,16,IOS.sub)
+            Text(r.countryCode+" "+if(hidden) "•••• "+r.number.takeLast(if(r.number.length>4)4 else 0) else formatNumber(r.number),Modifier.weight(1f),fontSize=15.sp,lineHeight=20.sp,color=IOS.label,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
+            Text(r.balance.ifBlank{"—"},Modifier.widthIn(max=102.dp),fontSize=15.sp,lineHeight=20.sp,color=IOS.label,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+            Box(Modifier.size(31.dp,25.dp).clickable(enabled=!sorting){hidden=!hidden},contentAlignment=Alignment.Center){Glyph(if(hidden)R.drawable.sj_eye_slash else R.drawable.sj_eye,20,IOS.sub,L(if(hidden)"显示号码" else "隐藏号码"))}
+        }
+    }
 }
-
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable fun CompactSimCard(r:PhoneNumberRecord,on编辑:(PhoneNumberRecord)->Unit,onDel:(PhoneNumberRecord)->Unit,onTraffic:(PhoneNumberRecord)->Unit,onKeep:(PhoneNumberRecord,Int)->Unit,days:Long?,remindDays:Int,showFlag:Boolean=true,dark:Boolean=false,bankCardStyle:Boolean=false,sorting:Boolean=false,onStartSort:()->Unit={},dragModifier:Modifier=Modifier,isDragging:Boolean=false){
@@ -458,8 +615,11 @@ fun shareExportFile(ctx:Context,fileName:String,mime:String,content:String,title
     var showMenu by remember{ mutableStateOf(false) }
     val cardBg=if(dark) Color(0xFF1E2430).copy(alpha=.85f) else Color.White.copy(alpha=.35f); val cardBorder=if(dark) Color(0xFF2A3040).copy(alpha=.60f) else Color.White.copy(alpha=.50f); val txtPrimary=if(dark) Color(0xFFE8EAED) else if(showFlag) Color.White else Color(0xFF111827); val txtSecondary=if(dark) Color(0xFF9AA0A6) else if(showFlag) Color.White.copy(alpha=.85f) else Color(0xFF6B7280); val txtBody=if(dark) Color(0xFFD1D5DB) else if(showFlag) Color.White.copy(alpha=.9f) else Color(0xFF374151)
     val clipboardManager = LocalClipboardManager.current
-    Card(shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=cardBg),elevation=CardDefaults.cardElevation(0.dp),modifier=Modifier.fillMaxWidth().then(if(bankCardStyle) Modifier.aspectRatio(1.60f) else Modifier.height(150.dp)).graphicsLayer{ scaleX=if(isDragging) 1.025f else 1f; scaleY=if(isDragging) 1.025f else 1f; shadowElevation=if(isDragging) 22f else 0f }.border(1.dp,cardBorder,RoundedCornerShape(24.dp)).then(if(sorting) dragModifier else Modifier.combinedClickable(onClick={},onLongClick={showMenu=true}))){
+    val shape=RoundedCornerShape(if(bankCardStyle)24.dp else 17.dp)
+    val height=(102f+(LocalDensity.current.fontScale-1f).coerceAtLeast(0f)*74f).dp
+    Card(shape=shape,colors=CardDefaults.cardColors(containerColor=if(bankCardStyle)cardBg else IOS.panel),elevation=CardDefaults.cardElevation(if(bankCardStyle)0.dp else 2.dp),modifier=Modifier.fillMaxWidth().then(if(bankCardStyle) Modifier.aspectRatio(1.60f) else Modifier.height(height)).graphicsLayer{scaleX=if(isDragging)1.02f else 1f;scaleY=scaleX}.border(.6.dp,if(bankCardStyle)cardBorder else IOS.line.copy(alpha=.46f),shape).then(if(sorting) dragModifier else Modifier.combinedClickable(onClick={on编辑(r)},onLongClick={showMenu=true}))){
         Box(Modifier.fillMaxSize()){
+            if(!bankCardStyle) CompactFace(r,days,remindDays,showFlag,dark,sorting) else {
             // frosted glass shimmer
             val glass=if(dark) listOf(Color(0xFF1E2430).copy(alpha=.15f),Color(0xFF1E2430).copy(alpha=.06f),Color(0xFF1E2430).copy(alpha=.12f)) else listOf(Color.White.copy(alpha=.18f),Color.White.copy(alpha=.08f),Color.White.copy(alpha=.15f)); Box(Modifier.fillMaxSize().background(Brush.verticalGradient(glass)).clip(RoundedCornerShape(24.dp)))
             if(showFlag || bankCardStyle){
@@ -485,20 +645,21 @@ fun shareExportFile(ctx:Context,fileName:String,mime:String,content:String,title
                 }
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Text("☎ ${r.countryCode} ${if(hidden) "•••• ${r.number.takeLast(4)}" else formatNumber(r.number)}",fontSize=15.sp,fontWeight=FontWeight.Medium,color=txtPrimary,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
-                    Text(r.balance.ifBlank{estimateBalance(r)},fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=Color(0xFF007AFF),maxLines=1)
+                    Text(r.balance.ifBlank{"--"},fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=Color(0xFF007AFF),maxLines=1)
                     Spacer(Modifier.width(8.dp))
                     Text(if(hidden)"◉" else "◎",fontSize=16.sp,color=txtBody,modifier=Modifier.clickable{hidden=!hidden})
                 }
-                Row(verticalAlignment=Alignment.CenterVertically){Text("EID ${r.eid.ifBlank{fakeEidForCard(r)}}",fontSize=10.sp,color=if(dark) Color(0xFFB0B8C4) else txtSecondary,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f)); Text(signalIcon(r.signalStatus)+" "+r.signalStatus,fontSize=10.sp,color=Color(0xFF16A34A),maxLines=1)}
+                Row(verticalAlignment=Alignment.CenterVertically){Text("EID ${r.eid.ifBlank{"--"}}",fontSize=10.sp,color=if(dark) Color(0xFFB0B8C4) else txtSecondary,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f)); Text(signalIcon(r.signalStatus)+" "+r.signalStatus,fontSize=10.sp,color=Color(0xFF16A34A),maxLines=1)}
                 Box(Modifier.fillMaxWidth(.80f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFFE5E7EB))){Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Color(0xFF22C55E)))}
                 Spacer(Modifier.height(2.dp))
 
+            }
             }
             if(showMenu){
                 val mEdit=L("编辑"); val mCopy=L("复制号码"); val mKeep=L("保号"); val mTraffic=L("刷流量"); val mSort="排序"; val mDel=L("删除")
                 Popup(alignment=Alignment.Center,onDismissRequest={showMenu=false}){
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=0.35f)).clickable{showMenu=false},contentAlignment=Alignment.Center){
-                        Card(shape=RoundedCornerShape(14.dp),colors=CardDefaults.cardColors(containerColor=Color.White),elevation=CardDefaults.cardElevation(12.dp),modifier=Modifier.widthIn(min=220.dp,max=280.dp)){
+                        Card(shape=RoundedCornerShape(14.dp),colors=CardDefaults.cardColors(containerColor=IOS.panel),elevation=CardDefaults.cardElevation(12.dp),modifier=Modifier.widthIn(min=220.dp,max=280.dp)){
                             Column(Modifier.padding(vertical=4.dp)){
                                 data class MenuItem(val label:String, val isDel:Boolean=false, val action:()->Unit)
                                 val items=listOf(
@@ -511,7 +672,7 @@ fun shareExportFile(ctx:Context,fileName:String,mime:String,content:String,title
                                 )
                                 items.forEachIndexed{idx,item->
                                     Box(Modifier.fillMaxWidth().clickable{item.action()}.padding(horizontal=20.dp,vertical=13.dp)){
-                                        Text(item.label,fontSize=15.sp,fontWeight=FontWeight.Normal,color=if(item.isDel) Color(0xFFFF3B30) else Color(0xFF111827))
+                                        Text(item.label,fontSize=15.sp,fontWeight=FontWeight.Normal,color=if(item.isDel) IOS.red else IOS.label)
                                     }
                                     if(idx<items.size-1) Box(Modifier.padding(horizontal=20.dp).fillMaxWidth().height(0.5.dp).background(Color(0xFFE5E7EB)))
                                 }
@@ -740,25 +901,23 @@ fun parseLpa(text:String):Pair<String,String>{
 }
 fun formatChineseDate(s:String):String = runCatching{ val d=LocalDate.parse(s); "${d.year}年${d.monthValue}月${d.dayOfMonth}日" }.getOrElse{s}
 fun formatDateByLang(s:String,lang:String):String = runCatching{ val d=LocalDate.parse(s); when(lang){"English"->"${d.year}-${d.monthValue.toString().padStart(2,'0')}-${d.dayOfMonth.toString().padStart(2,'0')}";"日本語"->"${d.year}年${d.monthValue}月${d.dayOfMonth}日";"阿拉伯语"->"${d.dayOfMonth}/${d.monthValue}/${d.year}";else->"${d.year}年${d.monthValue}月${d.dayOfMonth}日"} }.getOrElse{s}
-fun estimateBalance(r:PhoneNumberRecord):String = when{
-    r.countryCode=="+81" -> "250.00 CNY"
-    r.countryCode=="+1" -> "4.50 USD"
-    r.countryCode=="+49" -> "0.01 USD"
-    r.countryCode=="+66" -> "2.40 CNY"
-    else -> "--"
-}
+
 fun signalIcon(s:String)=when{ s.contains("离线")||s.contains("无") -> "○"; s.contains("弱") -> "▂"; s.contains("强") -> "▂▄▆"; else -> "▂▄" }
 
 @Composable fun SimHubBottomNav(screen:String,on:(String)->Unit){
-    Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.98f),shadowElevation=7.dp){
-        Row(Modifier.fillMaxWidth().height(70.dp).padding(horizontal=20.dp),horizontalArrangement=Arrangement.SpaceAround,verticalAlignment=Alignment.CenterVertically){
-            listOf("home" to L("号码"),"esim" to "eSIM","settings" to L("设置")).forEach{ item->
-                val sel=screen==item.first
-                val scale by animateFloatAsState(targetValue=if(sel)1.02f else 1f,animationSpec=tween(120),label="navScale")
-                val tint=if(sel) Color(0xFF007AFF) else Color(0xFF8E8E93)
-                Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(3.dp),modifier=Modifier.clip(RoundedCornerShape(16.dp)).background(if(sel)Color(0xFF007AFF).copy(alpha=.08f) else Color.Transparent).clickable{on(item.first)}.padding(horizontal=18.dp,vertical=7.dp).graphicsLayer(scaleX=scale,scaleY=scale)){
-                    BottomLineIcon(item.first,tint)
-                    Text(item.second,fontSize=11.sp,fontWeight=if(sel)FontWeight.SemiBold else FontWeight.Normal,color=tint)
+    val tabs=listOf("home" to L("号码"),"esim" to "eSIM","tools" to L("工具"),"settings" to L("设置"))
+    val plain=listOf(R.drawable.sj_cards,R.drawable.sj_sim_card,R.drawable.sj_toolbox,R.drawable.sj_gear_six)
+    val filled=listOf(R.drawable.sj_cards_on,R.drawable.sj_sim_card_on,R.drawable.sj_toolbox_on,R.drawable.sj_gear_six_on)
+    val active=when(screen){"cloud"->"settings";"keep","countries"->"tools";else->screen}
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=16.dp,vertical=7.dp)){
+        GlassBar(Modifier.fillMaxWidth()){
+            tabs.forEachIndexed{i,item->
+                val sel=active==item.first
+                val tint=if(sel) IOS.blue else IOS.label
+                val color by androidx.compose.animation.animateColorAsState(if(sel) IOS.blue.copy(alpha=if(LocalIsDark.current) .225f else .14f) else Color.Transparent,label="tab")
+                Column(Modifier.weight(1f).padding(vertical=5.dp,horizontal=2.dp).clip(RoundedCornerShape(50)).background(color).selectable(selected=sel,role=androidx.compose.ui.semantics.Role.Tab,onClick={on(item.first)}).heightIn(min=53.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                    Glyph(if(sel) filled[i] else plain[i],26,tint)
+                    Text(item.second,fontSize=11.sp,lineHeight=15.sp,fontWeight=if(sel)FontWeight.SemiBold else FontWeight.Medium,color=tint,maxLines=1)
                 }
             }
         }
@@ -768,7 +927,7 @@ fun signalIcon(s:String)=when{ s.contains("离线")||s.contains("无") -> "○";
 @Composable fun BottomLineIcon(type:String,color:Color){
     Canvas(Modifier.size(22.dp)){
         val w=size.width; val h=size.height
-        val stroke=Stroke(width=2.2f)
+        val stroke=Stroke(width=1.65.dp.toPx())
         when(type){
             "home"->{
                 drawRoundRect(color,topLeft=Offset(w*.22f,h*.16f),size=Size(w*.56f,h*.68f),cornerRadius=androidx.compose.ui.geometry.CornerRadius(w*.09f,w*.09f),style=stroke)
@@ -1195,45 +1354,67 @@ object OperatorLogoAssets {
     if(settings.backgroundUri.isNotBlank()){
         AsyncImage(model=settings.backgroundUri,contentDescription=null,contentScale=ContentScale.Crop,modifier=Modifier.fillMaxSize().background(Color(0xFFF4F5F7)))
         Box(Modifier.fillMaxSize().background((if(settings.dark) Color.Black else Color.White).copy(alpha=(1f-settings.backgroundAlpha).coerceIn(.18f,.82f))))
-    }else Box(Modifier.fillMaxSize().background(if(settings.dark) Color(0xFF0B0F17) else Color(0xFFF4F5F7)))
+    }else Box(Modifier.fillMaxSize().background(if(settings.dark) IOS.bg else Color.White))
 }
 
-@Composable fun Home(ctx:Context,records:List<PhoneNumberRecord>,settings:App设置,search:String,filter:String,sortMode:String,on筛选:(String)->Unit,on排序:()->Unit,onAdd:()->Unit,on编辑:(PhoneNumberRecord)->Unit,onDel:(PhoneNumberRecord)->Unit,onDial:(PhoneNumberRecord)->Unit,onTraffic:(PhoneNumberRecord)->Unit,onKeep:(PhoneNumberRecord,Int)->Unit,onReorder:(List<String>)->Unit={}){
+@Composable fun Home(ctx:Context,records:List<PhoneNumberRecord>,settings:App设置,search:String,filter:String,sortMode:String,on筛选:(String)->Unit,on排序:(String)->Unit,onAdd:()->Unit,on编辑:(PhoneNumberRecord)->Unit,onDel:(PhoneNumberRecord)->Unit,onDial:(PhoneNumberRecord)->Unit,onTraffic:(PhoneNumberRecord)->Unit,onKeep:(PhoneNumberRecord,Int)->Unit,onReorder:(List<String>)->Unit={}){
     val today=LocalDate.now()
     fun daysOf(r:PhoneNumberRecord)=runCatching{LocalDate.parse(r.expireDate).toEpochDay()-today.toEpochDay()}.getOrNull()
     val q=search.trim().lowercase()
     var sorting by remember{ mutableStateOf(false) }
     var orderedIds by remember(records){ mutableStateOf(records.sortedBy{ if(it.sortOrder>0) it.sortOrder else Int.MAX_VALUE }.map{it.id}) }
+    val tags=remember(records){ records.flatMap{it.tagList()}.distinct() }
+    var selectedTag by remember(tags){ mutableStateOf("") }
     val filtered=records.filter{ r->
         val d=daysOf(r)
         val ok=when(filter){"正常"->d!=null && d>settings.remind天;"即将到期"->d!=null && d in 0..settings.remind天;"已过期"->d!=null && d<0;else->true}
-        ok && (q.isEmpty() || (r.number+r.operator+r.countryName+r.countryCode+r.note).lowercase().contains(q))
+        ok && (selectedTag.isEmpty() || selectedTag in r.tagList()) && (q.isEmpty() || (r.number+r.operator+r.countryName+r.countryCode+r.note).lowercase().contains(q))
     }
     val customSorted=filtered.sortedWith(compareBy<PhoneNumberRecord>{ val i=orderedIds.indexOf(it.id); if(i>=0) i else Int.MAX_VALUE }.thenBy{ if(it.sortOrder>0) it.sortOrder else Int.MAX_VALUE })
     val shown=if(sorting) customSorted else when(sortMode){"到期远"->filtered.sortedByDescending{ daysOf(it) ?: Long.MIN_VALUE };"到期近"->filtered.sortedBy{ daysOf(it) ?: Long.MAX_VALUE };else->customSorted}
     val lazyListState = rememberLazyListState()
+    val capture = LocalPageCapture.current
+    DisposableEffect(capture, lazyListState) {
+        capture?.homeList = lazyListState
+        onDispose { if (capture?.homeList === lazyListState) capture?.homeList = null }
+    }
     val reorderableLazyListState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        if(!sorting) return@rememberReorderableLazyListState
+        if(!sorting || customSorted.size<2) return@rememberReorderableLazyListState
         val visible=customSorted.map{it.id}.toMutableList()
         val fromIndex=(from.index-1).coerceIn(0, visible.lastIndex)
         val toIndex=(to.index-1).coerceIn(0, visible.lastIndex)
         if(fromIndex==toIndex) return@rememberReorderableLazyListState
         visible.add(toIndex, visible.removeAt(fromIndex))
-        val rest=orderedIds.filterNot{visible.contains(it)}
-        orderedIds=visible+rest
+        val changed=visible.toSet()
+        val positions=visible.iterator()
+        orderedIds=orderedIds.map{if(it in changed) positions.next() else it}
     }
     Box(Modifier.fillMaxSize()){
         AppBackground(settings)
-        LazyColumn(state=lazyListState,modifier=Modifier.fillMaxSize().padding(horizontal=22.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
+        LazyColumn(state=lazyListState,modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(start=16.dp,end=16.dp,top=LocalHeadSpace.current,bottom=LocalBarSpace.current),verticalArrangement=Arrangement.spacedBy(8.dp)){
             item{
                 if(sorting){
                     Row(Modifier.fillMaxWidth().padding(top=4.dp,bottom=2.dp),verticalAlignment=Alignment.CenterVertically){
-                        Text("排序中",fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=dk(Color(0xFFE5E5E7),Color(0xFF111827)),modifier=Modifier.weight(1f))
-                        Text("完成",fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=Color(0xFF007AFF),modifier=Modifier.clickable{ sorting=false; onReorder(orderedIds) }.padding(horizontal=8.dp,vertical=6.dp))
+                        Text("排序中",fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=IOS.label,modifier=Modifier.weight(1f))
+                        Text("完成",fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=Color(0xFF007AFF),modifier=Modifier.clickable{ sorting=false; on排序("自定义"); onReorder(orderedIds) }.padding(horizontal=8.dp,vertical=6.dp))
                     }
-                }else FilterToolRow(filter,sortMode,on筛选,on排序,shown.size)
+                }else FilterToolRow(filter,sortMode,on筛选,on排序,shown.size,tags,selectedTag){selectedTag=it}
             }
-            if(shown.isEmpty()) item{ Box(Modifier.fillMaxWidth().height(260.dp),contentAlignment=Alignment.Center){ Column(horizontalAlignment=Alignment.CenterHorizontally){Text(L("暂无号码"),fontSize=18.sp,fontWeight=FontWeight.SemiBold);Text(L("点击右下角添加号码"),fontSize=13.sp,color=Color(0xFF8E8E93))} } }
+            if(shown.isEmpty()) item {
+                Column(Modifier.fillMaxWidth().padding(top=70.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    val accent=IOS.blue
+                    Canvas(Modifier.size(68.dp,54.dp)) {
+                        val radius=androidx.compose.ui.geometry.CornerRadius(9.dp.toPx())
+                        drawRoundRect(accent.copy(alpha=.16f),Offset(9.dp.toPx(),0f),androidx.compose.ui.geometry.Size(59.dp.toPx(),40.dp.toPx()),radius)
+                        drawRoundRect(accent,Offset(0f,11.dp.toPx()),androidx.compose.ui.geometry.Size(59.dp.toPx(),40.dp.toPx()),radius)
+                        drawRoundRect(Color.White,Offset(9.dp.toPx(),23.dp.toPx()),androidx.compose.ui.geometry.Size(13.dp.toPx(),10.dp.toPx()),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                        drawLine(Color.White,Offset(10.dp.toPx(),40.dp.toPx()),Offset(39.dp.toPx(),40.dp.toPx()),2.dp.toPx())
+                    }
+                    Text(L("暂无号码"),color=IOS.label,fontSize=21.sp,fontWeight=FontWeight.Bold)
+                    if(records.isEmpty()) IOSButton(onClick=onAdd,modifier=Modifier.widthIn(min=158.dp)){Text(L("添加号码"))}
+                    else Text(L("搜索运营商、国家或号码"),color=IOS.sub,fontSize=14.sp)
+                }
+            }
             else items(shown,key={it.id}){ r->
                 if(sorting){
                     ReorderableItem(reorderableLazyListState, key=r.id) { isDragging ->
@@ -1243,12 +1424,7 @@ object OperatorLogoAssets {
                     CompactSimCard(r,on编辑,onDel,onTraffic,onKeep,daysOf(r),settings.remind天,settings.showFlag,settings.dark,settings.bankCardStyle,false,{ sorting=true; orderedIds=records.sortedBy{ if(it.sortOrder>0) it.sortOrder else Int.MAX_VALUE }.map{it.id} })
                 }
             }
-            item{ Spacer(Modifier.height(90.dp)) }
-        }
-        if(!sorting){
-            Box(Modifier.align(Alignment.BottomEnd).padding(end=20.dp,bottom=86.dp).size(56.dp)){
-                FloatingActionButton(onClick=onAdd,containerColor=Color(0xFF3B82F6),contentColor=Color.White,shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxSize()){Text("＋",fontSize=27.sp,fontWeight=FontWeight.Medium)}
-            }
+            item{ Spacer(Modifier.height(24.dp)) }
         }
     }
 }
@@ -1276,7 +1452,7 @@ object OperatorLogoAssets {
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
                     Text(L("默认保号号码"),fontSize=11.sp,color=Color(0xFF007AFF),fontWeight=FontWeight.Bold)
                     Text(r.operator.ifBlank{r.countryName},fontSize=18.sp,fontWeight=FontWeight.Bold,color=Color(0xFF111827),maxLines=1,overflow=TextOverflow.Ellipsis)
-                    Text("${r.countryCode} ${maskNumber(formatNumber(r.number))}",fontSize=13.sp,color=Color(0xFF4B5563))
+                    Text("${r.countryCode} ${maskNumber(formatNumber(r.number))}",fontSize=13.sp,color=IOS.sub)
                     Text(L("到期")+"：${r.expireDate} · "+expireText(LocalAppLanguage.current,days),fontSize=12.sp,color=color)
                     Text(L("备注")+"：${r.note.ifBlank{L("预付费 / 保号套餐")}}",fontSize=10.sp,color=Color(0xFF6B7280),maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
@@ -1336,7 +1512,7 @@ object OperatorLogoAssets {
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
                     Text(r.operator.ifBlank{r.countryName},fontSize=16.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                    Text("${r.countryCode} ${maskNumber(formatNumber(r.number))}",fontSize=12.sp,color=Color(0xFF6B7280),maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Text("${r.countryCode} ${maskNumber(formatNumber(r.number))}",fontSize=12.sp,color=IOS.sub,maxLines=1,overflow=TextOverflow.Ellipsis)
                     Text(L("到期")+"：${r.expireDate} · "+expireText(LocalAppLanguage.current,days),fontSize=12.sp,color=statusColor,maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
                 Text(status,fontSize=10.sp,color=statusColor,modifier=Modifier.clip(RoundedCornerShape(8.dp)).background(statusColor.copy(alpha=.10f)).padding(horizontal=7.dp,vertical=4.dp))
@@ -1356,11 +1532,11 @@ object OperatorLogoAssets {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun KeepCycleDialog(r:PhoneNumberRecord,onKeep:(PhoneNumberRecord,Int)->Unit,onDismiss:()->Unit){
     var days by remember{ mutableStateOf(30) }
-    Dialog(onDismissRequest=onDismiss){
-        Surface(shape=RoundedCornerShape(30.dp),color=Color(0xFFF2F3F7),modifier=Modifier.fillMaxWidth(.92f).widthIn(max=360.dp)){
-            Column(Modifier.fillMaxWidth().padding(horizontal=22.dp,vertical=24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(22.dp)){
+    IOSSheet(onDismissRequest=onDismiss){
+        Surface(color=IOS.panel, modifier=Modifier.fillMaxWidth()){
+            Column(Modifier.verticalScroll(rememberScrollState()).fillMaxWidth().padding(horizontal=22.dp,vertical=24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(22.dp)){
                 Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    Text(L("延长保号"),fontSize=22.sp,fontWeight=FontWeight.Bold,color=Color(0xFF111827))
+                    Text(L("延长保号"),fontSize=22.sp,fontWeight=FontWeight.Bold,color=IOS.label)
                     Text("${r.countryCode} ${formatNumber(r.number)}",fontSize=15.sp,color=Color(0xFF8A94A6),maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
                 Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -1370,8 +1546,8 @@ object OperatorLogoAssets {
                     }
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(14.dp)){
-                    Button(onClick=onDismiss,modifier=Modifier.weight(1f).height(54.dp),shape=RoundedCornerShape(18.dp),colors=ButtonDefaults.buttonColors(containerColor=Color.White,contentColor=Color(0xFF374151))){Text(L("取消"),fontSize=16.sp)}
-                    Button(onClick={onKeep(r,days);onDismiss()},modifier=Modifier.weight(1f).height(54.dp),shape=RoundedCornerShape(18.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF007AFF),contentColor=Color.White)){Text(L("确认延长"),fontSize=16.sp,fontWeight=FontWeight.SemiBold)}
+                    IOSButton(onClick=onDismiss,modifier=Modifier.weight(1f).height(54.dp),shape=RoundedCornerShape(18.dp),colors=ButtonDefaults.buttonColors(containerColor=IOS.fill,contentColor=IOS.label)){Text(L("取消"),fontSize=16.sp)}
+                    IOSButton(onClick={onKeep(r,days);onDismiss()},modifier=Modifier.weight(1f).height(54.dp),shape=RoundedCornerShape(18.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF007AFF),contentColor=Color.White)){Text(L("确认延长"),fontSize=16.sp,fontWeight=FontWeight.SemiBold)}
                 }
             }
         }
@@ -1381,18 +1557,18 @@ object OperatorLogoAssets {
 @Composable fun KeepPage(records:List<PhoneNumberRecord>,onKeep:(PhoneNumberRecord,Int)->Unit){
     var selectedId by remember{ mutableStateOf(records.firstOrNull()?.id ?: "") }; var months by remember{ mutableStateOf(30) }
     val r=records.firstOrNull{it.id==selectedId} ?: records.firstOrNull()
-    Column(Modifier.fillMaxSize().background(Color(0xFFF2F3F7)).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+    Column(Modifier.fillMaxSize().background(IOS.bg).verticalScroll(rememberScrollState()).padding(bottom=LocalBarSpace.current).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
         if(r==null){Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text(L("暂无号码"))}} else {
             IOSSection(L("选择号码")){ records.forEach{ item-> KeepChoice(item.operator.ifBlank{item.countryName}+"  "+item.countryCode+" "+maskNumber(formatNumber(item.number)), selectedId==item.id){selectedId=item.id} } }
             IOSSection(L("选择保号周期")){ listOf(7 to "7",15 to "15",30 to "30",90 to "90",180 to "180",365 to "365").forEach{(m,label)-> KeepChoice(label, months==m){months=m} } }
-            Button(onClick={onKeep(r,months)},modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF007AFF))){Text(L("确认延长"))}
+            IOSButton(onClick={onKeep(r,months)},modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF007AFF))){Text(L("确认延长"))}
         }
     }
 }
 @Composable fun KeepChoice(text:String,selected:Boolean,onClick:()->Unit){ Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if(selected) dk(Color(0xFF1C2333),Color(0xFFEAF3FF)) else dk(Color(0xFF1C1C1E),Color.White)).clickable{onClick()}.padding(14.dp),verticalAlignment=Alignment.CenterVertically){Text(if(selected)"●" else "○",color=Color(0xFF007AFF));Spacer(Modifier.width(10.dp));Text(text,fontSize=16.sp,fontWeight=if(selected)FontWeight.Bold else FontWeight.Normal)} }
 
 
-@Composable fun ToolsPage(ctx:Context,settings:App设置,records:List<PhoneNumberRecord>,onTraffic:(PhoneNumberRecord)->Unit,onDial:(PhoneNumberRecord)->Unit,onExportJson:()->Unit,onExportCsv:()->Unit,onImportText:(String)->Unit,onImportSimHub:(List<PhoneNumberRecord>) ->Unit={_->}){
+@Composable fun ToolsPage(ctx:Context,settings:App设置,records:List<PhoneNumberRecord>,onTraffic:(PhoneNumberRecord)->Unit,onDial:(PhoneNumberRecord)->Unit,onExportJson:()->Unit,onExportCsv:()->Unit,onImportText:(String)->Unit,onImportSimHub:(List<PhoneNumberRecord>) ->Unit={_->},onCloud:()->Unit={}){
     var pickTraffic by remember{ mutableStateOf(false) }
     var pickDial by remember{ mutableStateOf(false) }
     var importDlg by remember{ mutableStateOf(false) }
@@ -1401,22 +1577,30 @@ object OperatorLogoAssets {
     var importText by remember{ mutableStateOf("") }
     Box(Modifier.fillMaxSize()){
         AppBackground(settings)
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal=18.dp,vertical=16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-            item{
-                IOSSection(L("常用工具")){
-                    ToolRow("traffic",L("刷流量"),L("选择一个号码执行真实下载流量测试")){ pickTraffic=true }
-                    ToolRow("dial",L("拨号测试"),L("选择号码并打开系统拨号器")){ pickDial=true }
-                    ToolRow("export_json",L("导出 JSON"),L("生成完整 JSON 备份文本")){ onExportJson() }
-                    ToolRow("export_csv",L("导出 CSV"),L("生成 CSV 表格文本")){ onExportCsv() }
-                    ToolRow("import",L("导入数据"),L("粘贴 JSON 或 CSV 恢复号码列表")){ importDlg=true }
-            var exportSimHub by remember{ mutableStateOf(false) }
-            var importSimHub by remember{ mutableStateOf(false) }
-            ToolRow("export_json",L("导出 SimHub"),L("导出为 SimHub JSON 兼容格式")){ exportSimHub=true }
-            ToolRow("import",L("导入 SimHub"),L("从 SimHub JSON 文件导入号码")){ importSimHub=true }
-                    ToolRow("export_json",L("导出 SimHub"),L("导出为 SimHub JSON 兼容格式")){ exportSimHub=true }
-                    ToolRow("import",L("导入 SimHub"),L("从 SimHub JSON 文件导入号码")){ importSimHub=true }
+        LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(start=16.dp,end=16.dp,top=9.dp,bottom=LocalBarSpace.current+9.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            item { Column{
+                GroupLabel(L("号码工具"))
+                Column(Modifier.background(IOS.fill,RoundedCornerShape(19.dp)).clip(RoundedCornerShape(19.dp))){
+                    GroupRow(R.drawable.sj_gauge,IOS.blue,L("流量测试")){pickTraffic=true}
+                    GroupRow(R.drawable.sj_phone_call,Color(0xFF13AC56),L("拨号测试"),divider=false){pickDial=true}
                 }
-            }
+            } }
+            item { Column{
+                GroupLabel(L("数据管理"))
+                Column(Modifier.background(IOS.fill,RoundedCornerShape(19.dp)).clip(RoundedCornerShape(19.dp))){
+                    GroupRow(R.drawable.sj_tray_arrow_down,Color(0xFF7564ED),L("导入数据"),"JSON / CSV"){importDlg=true}
+                    GroupRow(R.drawable.sj_file_text,IOS.blue,L("导出 JSON"),L("完整备份")){onExportJson()}
+                    GroupRow(R.drawable.sj_file_csv,Color(0xFF17A368),L("导出 CSV"),L("表格")){onExportCsv()}
+                    GroupRow(R.drawable.sj_cloud,Color(0xFF0096D9),L("云端备份与恢复"),divider=false){onCloud()}
+                }
+            } }
+            item { Column{
+                GroupLabel(L("SimHub 迁移"))
+                Column(Modifier.background(IOS.fill,RoundedCornerShape(19.dp)).clip(RoundedCornerShape(19.dp))){
+                    GroupRow(R.drawable.sj_arrow_square_in,Color(0xFFEF8009),L("导入 SimHub")){importSimHub=true}
+                    GroupRow(R.drawable.sj_arrow_square_out,Color(0xFFEF8009),L("导出 SimHub"),divider=false){exportSimHub=true}
+                }
+            } }
         }
     }
     if(pickTraffic) NumberPickerDialog(L("选择刷流量号码"),records,{pickTraffic=false}){ pickTraffic=false; onTraffic(it) }
@@ -1424,16 +1608,11 @@ object OperatorLogoAssets {
     if(importDlg) IOSImportDialog(importText,{importText=it},{importDlg=false},{onImportText(importText);importDlg=false},ctx)
     if(exportSimHub){
         val json = com.sansim.app.util.SimHubCompat.exportToJson(records)
-        AlertDialog(onDismissRequest={exportSimHub=false},
+        IOSAlert(onDismissRequest={exportSimHub=false},
             title={Text(L("导出 SimHub JSON"))},
             text={Text(L("已生成")+" ${records.size} "+L("个号码的 SimHub 兼容 JSON"))},
-            confirmButton={
-                Row{
-                    val exportTitle=L("导出 SimHub"); Button({shareExportFile(ctx,"simj-simhub-export.json","application/json",json,exportTitle)},colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF007AFF))){Text(L("分享"))}
-                    Spacer(Modifier.width(8.dp))
-                    Button({exportSimHub=false},colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF8E8E93))){Text(L("关闭"))}
-                }
-            })
+                    confirmButton={ val exportTitle=L("导出 SimHub"); TextButton(onClick={shareExportFile(ctx,"simj-simhub-export.json","application/json",json,exportTitle)}){Text(L("分享"))} },
+                    dismissButton={TextButton(onClick={exportSimHub=false}){Text(L("关闭"))}})
     }
     val simHubImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){ uri->
         if(uri!=null){
@@ -1450,7 +1629,7 @@ object OperatorLogoAssets {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable{onClick()}.padding(horizontal=6.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
         Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(dk(Color(0xFF1C2333),Color(0xFFF2F6FF))),contentAlignment=Alignment.Center){ ToolLineIcon(iconType,Color(0xFF007AFF)) }
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)){Text(title,fontSize=16.sp,fontWeight=FontWeight.SemiBold,color=dk(Color(0xFFE5E5E7),Color(0xFF111827)));Text(sub,fontSize=12.sp,color=Color(0xFF8A94A6),maxLines=1,overflow=TextOverflow.Ellipsis)}
+        Column(Modifier.weight(1f)){Text(title,fontSize=16.sp,fontWeight=FontWeight.SemiBold,color=IOS.label);Text(sub,fontSize=12.sp,color=Color(0xFF8A94A6),maxLines=1,overflow=TextOverflow.Ellipsis)}
         Text("›",fontSize=24.sp,color=dk(Color(0xFF48484A),Color(0xFFC7C7CC)))
     }
 }
@@ -1495,18 +1674,18 @@ object OperatorLogoAssets {
 }
 
 @Composable fun NumberPickerDialog(title:String,records:List<PhoneNumberRecord>,onDismiss:()->Unit,onPick:(PhoneNumberRecord)->Unit){
-    Dialog(onDismissRequest=onDismiss){
-        Surface(shape=RoundedCornerShape(26.dp),color=dk(Color(0xFF1C1C1E),Color(0xFFF2F3F7)),modifier=Modifier.fillMaxWidth()){
+    IOSSheet(onDismissRequest=onDismiss){
+        Surface(shape=RoundedCornerShape(26.dp),color=IOS.panel,modifier=Modifier.fillMaxWidth()){
             Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
-                    Text(title,fontSize=20.sp,fontWeight=FontWeight.Bold,color=dk(Color(0xFFE5E5E7),Color(0xFF111827)),modifier=Modifier.weight(1f))
+                    Text(title,fontSize=20.sp,fontWeight=FontWeight.Bold,color=IOS.label,modifier=Modifier.weight(1f))
                     TextButton(onDismiss){Text(L("取消"),color=Color(0xFF007AFF))}
                 }
                 if(records.isEmpty()) Box(Modifier.fillMaxWidth().height(120.dp),contentAlignment=Alignment.Center){Text(L("暂无号码，请先添加号码。"),color=Color(0xFF8A94A6))}
                 else LazyColumn(Modifier.heightIn(max=420.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     items(records){ r ->
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(dk(Color(0xFF1C1C1E),Color.White)).clickable{onPick(r)}.padding(13.dp),verticalAlignment=Alignment.CenterVertically){
-                            Text(r.flag,fontSize=25.sp); Spacer(Modifier.width(10.dp)); Column(Modifier.weight(1f)){Text(r.operator.ifBlank{r.countryName},fontWeight=FontWeight.SemiBold,color=dk(Color(0xFFE5E5E7),Color(0xFF111827))); Text("${r.countryCode} ${maskNumber(formatNumber(r.number))}",fontSize=12.sp,color=Color(0xFF6B7280))}; Text("›",fontSize=24.sp,color=dk(Color(0xFF48484A),Color(0xFFC7C7CC)))
+                            Text(r.flag,fontSize=25.sp); Spacer(Modifier.width(10.dp)); Column(Modifier.weight(1f)){Text(r.operator.ifBlank{r.countryName},fontWeight=FontWeight.SemiBold,color=IOS.label); Text("${r.countryCode} ${maskNumber(formatNumber(r.number))}",fontSize=12.sp,color=Color(0xFF6B7280))}; Text("›",fontSize=24.sp,color=dk(Color(0xFF48484A),Color(0xFFC7C7CC)))
                         }
                     }
                 }
@@ -1522,18 +1701,18 @@ object OperatorLogoAssets {
             if(!text.isNullOrBlank()) onValue(text)
         }
     }
-    Dialog(onDismissRequest=onDismiss){
-        Surface(shape=RoundedCornerShape(26.dp),color=dk(Color(0xFF1C1C1E),Color(0xFFF2F3F7)),modifier=Modifier.fillMaxWidth()){
-            Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+    IOSSheet(onDismissRequest=onDismiss){
+        Surface(shape=RoundedCornerShape(26.dp),color=IOS.panel,modifier=Modifier.fillMaxWidth()){
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
                 Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.fillMaxWidth()){
-                    Text(L("导入数据"),fontSize=20.sp,fontWeight=FontWeight.Bold,color=dk(Color(0xFFE5E5E7),Color(0xFF111827)))
+                    Text(L("导入数据"),fontSize=20.sp,fontWeight=FontWeight.Bold,color=IOS.label)
                     Text(L("支持 JSON / CSV，JSON 可同时恢复号码和配置。导入前建议先导出备份。"),fontSize=13.sp,color=Color(0xFF8A94A6),lineHeight=18.sp)
                 }
-                Button(onClick={filePicker.launch("*/*")},modifier=Modifier.fillMaxWidth().height(44.dp),shape=RoundedCornerShape(14.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF34C759),contentColor=Color.White)){Text(L("从文件导入"))}
-                TextField(value=value,onValueChange=onValue,modifier=Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(18.dp)),placeholder={Text(L("或粘贴 JSON / CSV 数据"))},minLines=5,colors=TextFieldDefaults.colors(focusedContainerColor=dk(Color(0xFF2C2C2E),Color.White),unfocusedContainerColor=dk(Color(0xFF2C2C2E),Color.White),focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
+                IOSButton(onClick={filePicker.launch("*/*")},modifier=Modifier.fillMaxWidth().height(44.dp),shape=RoundedCornerShape(14.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF34C759),contentColor=Color.White)){Text(L("从文件导入"))}
+                IOSInput(value,onValue,Modifier.fillMaxWidth(),singleLine=false,minLines=5,hint=L("或粘贴 JSON / CSV 数据"))
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                    Button(onClick=onDismiss,modifier=Modifier.weight(1f).height(48.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=dk(Color(0xFF2C2C2E),Color.White),contentColor=dk(Color(0xFFD1D5DB),Color(0xFF374151)))){Text(L("取消"))}
-                    Button(onClick=onImport,modifier=Modifier.weight(1f).height(48.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF007AFF),contentColor=Color.White)){Text(L("导入"))}
+                    IOSButton(onClick=onDismiss,modifier=Modifier.weight(1f).height(48.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=IOS.fill,contentColor=dk(Color(0xFFD1D5DB),Color(0xFF374151)))){Text(L("取消"))}
+                    IOSButton(onClick=onImport,modifier=Modifier.weight(1f).height(48.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF007AFF),contentColor=Color.White)){Text(L("导入"))}
                 }
             }
         }
@@ -1564,15 +1743,15 @@ object OperatorLogoAssets {
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
                     Row(verticalAlignment=Alignment.CenterVertically){
-                        Text(r.operator.ifBlank{r.countryName},fontSize=18.sp,fontWeight=FontWeight.Bold,color=dk(Color(0xFFE5E5E7),Color(0xFF111827)),maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,false))
+                        Text(r.operator.ifBlank{r.countryName},fontSize=18.sp,fontWeight=FontWeight.Bold,color=IOS.label,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,false))
                         if(longTerm){ Spacer(Modifier.width(6.dp)); Text(L("长期号码"),fontSize=11.sp,color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF007AFF)).padding(horizontal=6.dp,vertical=2.dp)) }
                     }
                     Row(verticalAlignment=Alignment.CenterVertically){Text(planLine(r).ifBlank{ if(r.note.isBlank()) L("预付费") else r.note },fontSize=12.sp,color=Color(0xFF6B7280),maxLines=1,overflow=TextOverflow.Ellipsis); Spacer(Modifier.width(7.dp)); Text(if(days==null) "无到期日" else if(days<0) "❌ "+expireText(LocalAppLanguage.current,days) else "✅ ${r.expireDate} · "+expireText(LocalAppLanguage.current,days),fontSize=13.sp,color=if(days!=null&&days<0) Color(0xFFFF3B30) else Color(0xFF34C759),maxLines=1,overflow=TextOverflow.Ellipsis)}
                 }
             }
             LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(5.dp)),color=Color(0xFF34C759),trackColor=dk(Color(0xFF2C2C2E),Color(0xFFE9EDF3)))
-            Row(verticalAlignment=Alignment.CenterVertically){Text("☎",fontSize=16.sp); Spacer(Modifier.width(7.dp)); Text("${r.countryCode} ${maskNumber(formatNumber(r.number))}",fontSize=13.sp,color=Color(0xFF4B5563),modifier=Modifier); Text("👁",fontSize=15.sp)}
-            Row(verticalAlignment=Alignment.CenterVertically){Text("#",fontSize=14.sp,fontWeight=FontWeight.Bold); Spacer(Modifier.width(7.dp)); Text("EID: ${fakeEidForCard(r)}",fontSize=12.sp,color=dk(Color(0xFF8E8E93),Color(0xFF6B7280)),maxLines=1,overflow=TextOverflow.Ellipsis)}
+            Row(verticalAlignment=Alignment.CenterVertically){Text("☎",fontSize=16.sp); Spacer(Modifier.width(7.dp)); Text("${r.countryCode} ${maskNumber(formatNumber(r.number))}",fontSize=13.sp,color=IOS.sub,modifier=Modifier); Text("👁",fontSize=15.sp)}
+            Row(verticalAlignment=Alignment.CenterVertically){Text("#",fontSize=14.sp,fontWeight=FontWeight.Bold); Spacer(Modifier.width(7.dp)); Text("EID: ${r.eid.ifBlank{"--"}}",fontSize=12.sp,color=dk(Color(0xFF8E8E93),Color(0xFF6B7280)),maxLines=1,overflow=TextOverflow.Ellipsis)}
             TextButton(onClick={menu=!menu},contentPadding=PaddingValues(0.dp)){Text(if(menu) L("隐藏详情") else "⌄ "+L("显示二维码"),color=Color(0xFF007AFF),fontSize=14.sp)}
         }
     }
@@ -1592,7 +1771,6 @@ object OperatorLogoAssets {
 
 @Composable fun MenuRow(icon:String,title:String,color:Color,onClick:()->Unit){ Row(Modifier.fillMaxWidth().clickable{onClick()}.padding(horizontal=16.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically){Text(icon,fontSize=18.sp); Spacer(Modifier.width(10.dp)); Text(title,fontSize=16.sp,color=color,fontWeight=if(color==Color(0xFFFF3B30)) FontWeight.Bold else FontWeight.Normal)} }
 fun maskNumber(n:String):String{ val ds=n.filter{it.isDigit()}; return if(ds.length<=4) n else ds.take(4)+" •••• "+ds.takeLast(4) }
-fun fakeEidForCard(r:PhoneNumberRecord):String{ val seed=(r.id+r.number).hashCode().toString().filter{it.isDigit()}.padEnd(24,'0').take(24); return "89044000 ${seed.chunked(8).joinToString(" ")}" }
 
 fun cardTypeLabel(type:String):String = when(type){
     "monthly" -> "月租卡"
@@ -1722,7 +1900,10 @@ fun cardBackgroundPath(r:PhoneNumberRecord, iso:String, bankCardStyle:Boolean=fa
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun Full编辑Screen(init:PhoneNumberRecord,onDismiss:()->Unit,onSave:(PhoneNumberRecord)->Unit,onDelete:(PhoneNumberRecord)->Unit={}){
     BackHandler { onDismiss() }
-    var r by remember { mutableStateOf(init) }
+    var r by remember(init.id) { mutableStateOf(init) }
+    var paymentInput by remember(init.id) {
+        mutableStateOf(if (init.cyclePaymentMinorUnits > 0) MoneyAmounts.formatMinor(init.cyclePaymentMinorUnits) else "")
+    }
     var countryDlg by remember { mutableStateOf(false) }
     var qrText by remember { mutableStateOf("") }
     var qrDlg by remember { mutableStateOf(false) }
@@ -1741,14 +1922,14 @@ fun cardBackgroundPath(r:PhoneNumberRecord, iso:String, bankCardStyle:Boolean=fa
         "${major}.${String.format("%02d",minor)} ${r.currencyCode}"
     } else ""
 
-    Box(Modifier.fillMaxSize().background(dk(Color(0xFF0B0F17),Color(0xFFF2F3F7)))){
+    Box(Modifier.fillMaxSize().background(IOS.bg)){
         Column(Modifier.fillMaxSize()){
             val editStatusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             // Header: 关闭 / 编辑 eSIM / 完成
             Row(Modifier.fillMaxWidth().padding(start=18.dp,end=18.dp,top=editStatusBarTop+8.dp,bottom=12.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-                TextButton(onClick=onDismiss,modifier=Modifier.height(36.dp).clip(RoundedCornerShape(12.dp)).background(dk(Color(0xFF2C2C2E).copy(alpha=.90f),Color.White.copy(alpha=.90f))).border(.7.dp,dk(Color(0xFF38383A).copy(alpha=.75f),Color.White.copy(alpha=.75f)),RoundedCornerShape(12.dp)),contentPadding=PaddingValues(horizontal=12.dp,vertical=0.dp)){Text(L("关闭"),color=Color(0xFF007AFF),fontWeight=FontWeight.SemiBold)}
-                Text(if(init.number.isBlank()) L("新增 eSIM") else L("编辑 eSIM"),fontSize=19.sp,fontWeight=FontWeight.Bold,color=dk(Color(0xFFE5E5E7),Color(0xFF111827)))
-                TextButton(onClick={onSave(r)},modifier=Modifier.height(36.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF007AFF)),contentPadding=PaddingValues(horizontal=14.dp,vertical=0.dp)){Text(L("完成"),fontWeight=FontWeight.Bold,color=Color.White)}
+                TextButton(onClick=onDismiss){Text(L("关闭"),color=IOS.blue,fontSize=17.sp)}
+                Text(if(init.number.isBlank()) L("新增 eSIM") else L("编辑 eSIM"),style=MaterialTheme.typography.titleMedium,color=IOS.label)
+                TextButton(onClick={onSave(r)}){Text(L("完成"),fontWeight=FontWeight.Bold,color=IOS.blue,fontSize=17.sp)}
             }
             LazyColumn(Modifier.fillMaxSize().padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
 
@@ -1760,7 +1941,7 @@ fun cardBackgroundPath(r:PhoneNumberRecord, iso:String, bankCardStyle:Boolean=fa
                             OperatorLogo44(r.operator.ifBlank{r.countryName}, currentIso)
                             Spacer(Modifier.width(10.dp))
                             Column{
-                                Text(r.operator.ifBlank{r.countryName},fontSize=17.sp,fontWeight=FontWeight.SemiBold,color=dk(Color(0xFFE5E5E7),Color(0xFF111827)))
+                                Text(r.operator.ifBlank{r.countryName},fontSize=17.sp,fontWeight=FontWeight.SemiBold,color=IOS.label)
                                 Text(L("卡片将优先显示这个 App 图标"),fontSize=11.sp,color=Color(0xFF8A94A6))
                             }
                         }
@@ -1804,7 +1985,13 @@ fun cardBackgroundPath(r:PhoneNumberRecord, iso:String, bankCardStyle:Boolean=fa
                             listOf(70,90,180,365).forEach{ d-> IOSChip(cycleText(editLang,d),r.cycleDays==d,Modifier.weight(1f)){ r=r.copy(cycleDays=d,expireDate=runCatching{LocalDate.parse(r.startDate).plusDays(d.toLong()).toString()}.getOrElse{LocalDate.now().plusDays(d.toLong()).toString()}) } }
                         }
                         IOSDividerLine()
-                        IOSField(L("每周期付款"),if(r.cyclePaymentMinorUnits>0) (r.cyclePaymentMinorUnits/100).toString() else "",{v-> val amt=v.filter{it.isDigit()}.toIntOrNull()?:0; r=r.copy(cyclePaymentMinorUnits=amt*100)},L("6"))
+                        IOSField(L("每周期付款"), paymentInput, { value ->
+                            val raw = value.trim().let { if (it.startsWith(".")) "0$it" else it }
+                            MoneyAmounts.parseMinor(raw)?.let { minor ->
+                                paymentInput = raw
+                                r = r.copy(cyclePaymentMinorUnits = minor)
+                            }
+                        }, L("6"))
                         IOSDividerLine()
                         IOSField(L("货币代码"),r.currencyCode,{r=r.copy(currencyCode=it.uppercase())},L("HKD / CNY / USD"))
                     }
@@ -1926,22 +2113,11 @@ fun cardBackgroundPath(r:PhoneNumberRecord, iso:String, bankCardStyle:Boolean=fa
                 // ── 删除按钮 ──
                 item{ Spacer(Modifier.height(14.dp)) }
                 item{
-                    Button(onClick={showDel=true},modifier=Modifier.fillMaxWidth().height(50.dp),shape=RoundedCornerShape(14.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFFF3B30)),contentPadding=PaddingValues(horizontal=16.dp)){
+                    IOSButton(onClick={showDel=true},modifier=Modifier.fillMaxWidth().height(50.dp),shape=RoundedCornerShape(14.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFFF3B30)),contentPadding=PaddingValues(horizontal=16.dp)){
                         Text(L("删除"),fontSize=16.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
                     }
                     if(showDel){
-                        Dialog(onDismissRequest={showDel=false}){
-                            Surface(shape=RoundedCornerShape(20.dp),color=Color.White){
-                                Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                                    Text(L("确认删除"),fontSize=20.sp,fontWeight=FontWeight.Bold,color=Color(0xFF111827))
-                                    Text(L("删除后无法恢复，确定要删除这个号码吗？"),fontSize=14.sp,color=Color(0xFF6B7280))
-                                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                                        Button(onClick={showDel=false},modifier=Modifier.weight(1f).height(48.dp),shape=RoundedCornerShape(14.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFF2F3F7))){Text(L("取消"),color=Color(0xFF007AFF),fontSize=16.sp)}
-                                        Button(onClick={onDelete(r)},modifier=Modifier.weight(1f).height(48.dp),shape=RoundedCornerShape(14.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFFF3B30))){Text(L("删除"),color=Color.White,fontSize=16.sp,fontWeight=FontWeight.SemiBold)}
-                                    }
-                                }
-                            }
-                        }
+                        IOSConfirmDialog(L("确认删除"),L("删除后无法恢复，确定要删除这个号码吗？"),true,{showDel=false},{onDelete(r)})
                     }
                 }
                 item{ Spacer(Modifier.height(80.dp)) }
@@ -1958,37 +2134,34 @@ fun cardBackgroundPath(r:PhoneNumberRecord, iso:String, bankCardStyle:Boolean=fa
     }
     if(countryDlg) CountryDialog({countryDlg=false}){c->r=r.copy(countryCode=c.code,countryName=c.name,flag=c.flag);countryDlg=false}
 }
-@Composable fun IOSDividerLine(){ Box(Modifier.fillMaxWidth().height(.7.dp).background(dk(Color(0xFF2C2C2E),Color(0xFFE5E7EB)))) }
+@Composable fun IOSDividerLine(){ HorizontalDivider(thickness=.5.dp,color=IOS.line) }
 
 @Composable fun IOSInfoRow(title:String,value:String){
     Row(Modifier.fillMaxWidth().padding(vertical=2.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-        Text(title,fontSize=15.sp,color=dk(Color(0xFFE5E5E7),Color(0xFF111827))); Text(value,fontSize=14.sp,color=Color(0xFF8A94A6),maxLines=1,overflow=TextOverflow.Ellipsis)
+        Text(title,fontSize=15.sp,color=IOS.label); Text(value,fontSize=14.sp,color=Color(0xFF8A94A6),maxLines=1,overflow=TextOverflow.Ellipsis)
     }
 }
 
 @Composable fun IOSValueRow(title:String,value:String,onClick:()->Unit){
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable{onClick()}.padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
-        Text(title,fontSize=15.sp,color=dk(Color(0xFFE5E5E7),Color(0xFF111827)),modifier=Modifier.width(92.dp)); Text(value,fontSize=15.sp,color=dk(Color(0xFFD1D5DB),Color(0xFF374151)),modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis); Text("›",fontSize=24.sp,color=dk(Color(0xFF48484A),Color(0xFFC7C7CC)))
+        Text(title,fontSize=15.sp,color=IOS.label,modifier=Modifier.width(92.dp)); Text(value,fontSize=15.sp,color=dk(Color(0xFFD1D5DB),Color(0xFF374151)),modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis); Text("›",fontSize=24.sp,color=dk(Color(0xFF48484A),Color(0xFFC7C7CC)))
     }
 }
 
 @Composable fun IOSField(label:String,value:String,onValue:(String)->Unit,placeholder:String,singleLine:Boolean=true,minLines:Int=1){
-    Column(verticalArrangement=Arrangement.spacedBy(5.dp)){
-        Text(label,fontSize=13.sp,color=Color(0xFF8A94A6),modifier=Modifier.padding(start=2.dp))
-        TextField(value=value,onValueChange=onValue,modifier=Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)),singleLine=singleLine,minLines=minLines,placeholder={Text(placeholder,fontSize=13.sp,color=dk(Color(0xFF636366),Color(0xFFB0B7C3)),maxLines=1,overflow=TextOverflow.Ellipsis)},colors=TextFieldDefaults.colors(focusedContainerColor=dk(Color(0xFF1C1C1E),Color(0xFFF7F8FA)),unfocusedContainerColor=dk(Color(0xFF1C1C1E),Color(0xFFF7F8FA)),focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent),textStyle=androidx.compose.ui.text.TextStyle(fontSize=15.sp,color=dk(Color(0xFFE5E5E7),Color(0xFF111827))))
-    }
+    IOSInput(value,onValue,Modifier.fillMaxWidth(),label={Text(label)},singleLine=singleLine,minLines=minLines,hint=placeholder)
 }
 
 @Composable fun IOSQrInputDialog(value:String,onValue:(String)->Unit,onDismiss:()->Unit,onSave:()->Unit){
-    Dialog(onDismissRequest=onDismiss){
-        Surface(shape=RoundedCornerShape(26.dp),color=dk(Color(0xFF1C1C1E),Color(0xFFF2F3F7)),modifier=Modifier.fillMaxWidth()){
-            Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                Text(L("填写二维码内容"),fontSize=19.sp,fontWeight=FontWeight.Bold,color=dk(Color(0xFFE5E5E7),Color(0xFF111827)))
+    IOSSheet(onDismissRequest=onDismiss){
+        Surface(shape=RoundedCornerShape(26.dp),color=IOS.panel,modifier=Modifier.fillMaxWidth()){
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                Text(L("填写二维码内容"),fontSize=19.sp,fontWeight=FontWeight.Bold,color=IOS.label)
                 Text(L("可粘贴 LPA、SM-DP+ 或激活码，保存后自动解析。"),fontSize=13.sp,color=Color(0xFF8A94A6),lineHeight=18.sp)
-                TextField(value=value,onValueChange=onValue,modifier=Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(16.dp)),placeholder={Text(L("LPA:1\$SM-DP+\$激活码"))},minLines=5,colors=TextFieldDefaults.colors(focusedContainerColor=dk(Color(0xFF2C2C2E),Color.White),unfocusedContainerColor=dk(Color(0xFF2C2C2E),Color.White),focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
+                IOSInput(value,onValue,Modifier.fillMaxWidth(),singleLine=false,minLines=4,hint=L("LPA:1\$SM-DP+\$激活码"))
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                    Button(onClick=onDismiss,modifier=Modifier.weight(1f).height(46.dp),shape=RoundedCornerShape(15.dp),colors=ButtonDefaults.buttonColors(containerColor=dk(Color(0xFF2C2C2E),Color.White),contentColor=dk(Color(0xFFD1D5DB),Color(0xFF374151)))){Text(L("取消"))}
-                    Button(onClick=onSave,modifier=Modifier.weight(1f).height(46.dp),shape=RoundedCornerShape(15.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF007AFF),contentColor=Color.White)){Text(L("保存"))}
+                    IOSButton(onClick=onDismiss,modifier=Modifier.weight(1f).height(46.dp),shape=RoundedCornerShape(15.dp),colors=ButtonDefaults.buttonColors(containerColor=IOS.fill,contentColor=dk(Color(0xFFD1D5DB),Color(0xFF374151)))){Text(L("取消"))}
+                    IOSButton(onClick=onSave,modifier=Modifier.weight(1f).height(46.dp),shape=RoundedCornerShape(15.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF007AFF),contentColor=Color.White)){Text(L("保存"))}
                 }
             }
         }
@@ -2059,7 +2232,7 @@ fun cardBackgroundPath(r:PhoneNumberRecord, iso:String, bankCardStyle:Boolean=fa
 @Composable fun DateBox(label:String,value:String,onValue:(String)->Unit,m:Modifier){
     Column(m,verticalArrangement=Arrangement.spacedBy(4.dp)){
         Text(label,fontSize=11.sp,color=Color(0xFF8A94A6))
-        OutlinedTextField(value=value,onValueChange=onValue,singleLine=true,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp),shape=RoundedCornerShape(12.dp),textStyle=androidx.compose.ui.text.TextStyle(fontSize=14.sp),colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=dk(Color(0xFF38383A),Color(0xFFD1D5DB)),unfocusedBorderColor=dk(Color(0xFF38383A),Color(0xFFD1D5DB)),focusedContainerColor=dk(Color(0xFF1C1C1E),Color.White),unfocusedContainerColor=dk(Color(0xFF1C1C1E),Color.White)))
+        IOSInput(value,onValue,Modifier.fillMaxWidth())
     }
 }
 
@@ -2077,17 +2250,17 @@ fun cardBackgroundPath(r:PhoneNumberRecord, iso:String, bankCardStyle:Boolean=fa
 }
 
 @Composable fun 编辑Dialog(init:PhoneNumberRecord,onDismiss:()->Unit,onSave:(PhoneNumberRecord)->Unit){ Full编辑Screen(init,onDismiss,onSave) }
-@Composable fun DateFields(value:String,on:(String)->Unit){ var y by remember(value){mutableStateOf(value.split("-").getOrNull(0)?:LocalDate.now().year.toString())}; var m by remember(value){mutableStateOf(value.split("-").getOrNull(1)?:"01")}; var d by remember(value){mutableStateOf(value.split("-").getOrNull(2)?:"01")}; fun emit(){ val mm=m.padStart(2,'0'); val dd=d.padStart(2,'0'); on("$y-$mm-$dd")}; Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){OutlinedTextField(y,{y=it.take(4).filter(Char::isDigit);emit()},Modifier,label={Text("年")});OutlinedTextField(m,{m=it.take(2).filter(Char::isDigit);emit()},Modifier,label={Text("月")});OutlinedTextField(d,{d=it.take(2).filter(Char::isDigit);emit()},Modifier,label={Text("日")})}; Row{ listOf("今天" to 0,"7天后" to 7,"30天后" to 30,"90天后" to 90).forEach{TextButton({on(LocalDate.now().plusDays(it.second.toLong()).toString())}){Text(it.first)}} } }
+@Composable fun DateFields(value:String,on:(String)->Unit){ var y by remember(value){mutableStateOf(value.split("-").getOrNull(0)?:LocalDate.now().year.toString())}; var m by remember(value){mutableStateOf(value.split("-").getOrNull(1)?:"01")}; var d by remember(value){mutableStateOf(value.split("-").getOrNull(2)?:"01")}; fun emit(){ val mm=m.padStart(2,'0'); val dd=d.padStart(2,'0'); on("$y-$mm-$dd")}; Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){IOSInput(y,{y=it.take(4).filter(Char::isDigit);emit()},Modifier.weight(1f),label={Text("年")});IOSInput(m,{m=it.take(2).filter(Char::isDigit);emit()},Modifier.weight(1f),label={Text("月")});IOSInput(d,{d=it.take(2).filter(Char::isDigit);emit()},Modifier.weight(1f),label={Text("日")})}; Row{ listOf("今天" to 0,"7天后" to 7,"30天后" to 30,"90天后" to 90).forEach{TextButton({on(LocalDate.now().plusDays(it.second.toLong()).toString())}){Text(it.first)}} } }
 @Composable fun CountryDialog(onDismiss:()->Unit,onPick:(Country)->Unit){
     var q by remember{mutableStateOf("")}
-    Dialog(onDismissRequest=onDismiss){
-        Surface(shape=RoundedCornerShape(26.dp),color=dk(Color(0xFF1C1C1E),Color(0xFFF2F3F7)),modifier=Modifier.fillMaxWidth()){
+    IOSSheet(onDismissRequest=onDismiss){
+        Surface(shape=RoundedCornerShape(26.dp),color=IOS.panel,modifier=Modifier.fillMaxWidth()){
             Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
-                    Text(L("选择国家区号"),fontSize=20.sp,fontWeight=FontWeight.Bold,color=dk(Color(0xFFE5E5E7),Color(0xFF111827)),modifier=Modifier.weight(1f))
+                    Text(L("选择国家区号"),fontSize=20.sp,fontWeight=FontWeight.Bold,color=IOS.label,modifier=Modifier.weight(1f))
                     TextButton(onDismiss){Text(L("取消"),color=Color(0xFF007AFF))}
                 }
-                TextField(value=q,onValueChange={q=it},modifier=Modifier.fillMaxWidth().heightIn(min=36.dp).clip(RoundedCornerShape(12.dp)),singleLine=true,placeholder={Text(L("搜索国家 / 区号 / ISO"))},leadingIcon={Canvas(Modifier.size(16.dp)){drawCircle(Color(0xFF8E8E93),radius=size.width/2-1.dp.toPx(),style=Stroke(1.5.dp.toPx()));drawLine(Color(0xFF8E8E93),Offset(size.width*.65f,size.height*.65f),Offset(size.width*.85f,size.height*.85f),strokeWidth=1.5.dp.toPx())}},colors=TextFieldDefaults.colors(focusedContainerColor=dk(Color(0xFF2C2C2E),Color.White),unfocusedContainerColor=dk(Color(0xFF2C2C2E),Color.White),focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
+                IOSInput(q,{q=it},Modifier.fillMaxWidth(),hint=L("搜索国家 / 区号 / ISO"),search=true)
                 LazyColumn(Modifier.heightIn(max=460.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
                     items(Countries.list.filter{it.name.contains(q,true)||it.code.contains(q)||it.iso.contains(q,true)}){ c->
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(dk(Color(0xFF1C1C1E),Color.White)).clickable{onPick(c)}.padding(horizontal=13.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically){Text(c.flag,fontSize=24.sp);Spacer(Modifier.width(10.dp));Text(c.name,fontSize=16.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text("${c.code}  ${c.iso}",fontSize=13.sp,color=Color(0xFF8A94A6));Spacer(Modifier.width(4.dp));Text("›",fontSize=22.sp,color=Color(0xFFC7C7CC))}
@@ -2099,8 +2272,8 @@ fun cardBackgroundPath(r:PhoneNumberRecord, iso:String, bankCardStyle:Boolean=fa
 }
 
 @Composable fun CountryPage(){
-    LazyColumn(Modifier.fillMaxSize().background(dk(Color(0xFF0B0F17),Color(0xFFF2F3F7))).padding(horizontal=18.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-        item{ Text(L("国家区号库"),fontSize=28.sp,fontWeight=FontWeight.Bold,color=dk(Color(0xFFE5E5E7),Color(0xFF111827)),modifier=Modifier.padding(horizontal=4.dp,vertical=4.dp)) }
+    LazyColumn(Modifier.fillMaxSize().background(IOS.bg).padding(horizontal=18.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+        item{ Text(L("国家区号库"),fontSize=28.sp,fontWeight=FontWeight.Bold,color=IOS.label,modifier=Modifier.padding(horizontal=4.dp,vertical=4.dp)) }
         item{
             IOSSection(L("全部国家 / 地区")){
                 Countries.list.forEach{ c->
@@ -2108,22 +2281,13 @@ fun cardBackgroundPath(r:PhoneNumberRecord, iso:String, bankCardStyle:Boolean=fa
                 }
             }
         }
-        item{Spacer(Modifier.height(80.dp))}
+        item{Spacer(Modifier.height(LocalBarSpace.current))}
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 
-fun recordToJson(r:PhoneNumberRecord)=JSONObject()
-    .put("id",r.id).put("countryCode",r.countryCode).put("countryName",r.countryName).put("flag",r.flag)
-    .put("number",r.number).put("operator",r.operator).put("expireDate",r.expireDate).put("note",r.note)
-    .put("balance",r.balance).put("eid",r.eid).put("smdp",r.smdp).put("activationCode",r.activationCode)
-    .put("startDate",r.startDate).put("createdAt",r.createdAt).put("activatedAt",r.activatedAt)
-    .put("longTerm",r.longTerm).put("cycleDays",r.cycleDays).put("signalStatus",r.signalStatus)
-    .put("tags",r.tags).put("transactionNotes",r.transactionNotes).put("customPrompt",r.customPrompt)
-    .put("websiteURL",r.websiteURL).put("cyclePaymentMinorUnits",r.cyclePaymentMinorUnits)
-    .put("currencyCode",r.currencyCode).put("cardBackgroundAssetName",r.cardBackgroundAssetName)
-    .put("cardColorHex",r.cardColorHex).put("cardType",r.cardType)
+fun recordToJson(r:PhoneNumberRecord) = DataStore.recordJson(r)
 
 fun cleanCloudApiKey(raw:String):String {
     val t=raw.trim()
@@ -2134,33 +2298,44 @@ fun cleanCloudApiKey(raw:String):String {
 fun isValidCloudApiKey(key:String):Boolean = Regex("^[A-Za-z0-9_-]{24,80}$").matches(cleanCloudApiKey(key))
 fun cleanCloudUrl(raw:String):String = raw.trim().trimEnd('/')
 
-fun cloudPayload(records:List<PhoneNumberRecord>,s:App设置):String{
-    val settings=settingsToJson(s).put("remindDays",s.remind天)
-    val arr=JSONArray(); records.forEach{arr.put(recordToJson(it))}
-    return JSONObject().put("settings",settings).put("records",arr).toString()
-}
+
 fun cloudRequest(s:App设置,path:String,method:String="POST",body:String="{}",lang:String="简体中文",onResult:(Boolean,String)->Unit){
     val apiKey=cleanCloudApiKey(s.cloudApiKey)
-    val cloudUrl=cleanCloudUrl(if(s.cloudUrl.isBlank()) "https://ccs.ziranaa.top:16670" else s.cloudUrl)
-    if(cloudUrl.isBlank()){onResult(false,tr(lang,"云端地址未填写"));return}
-    val needsAuth=!(path.startsWith("/api/register")||path.startsWith("/api/status"))
-    if(needsAuth&&apiKey.isBlank()){onResult(false,tr(lang,"API Key 未填写"));return}
-    thread{
-        val res=runCatching{
-            val c=(URL(cloudUrl+path).openConnection() as HttpURLConnection)
-            c.requestMethod=method.uppercase(); c.connectTimeout=12000; c.readTimeout=20000
-            if(needsAuth) c.setRequestProperty("X-API-Key",apiKey)
-            if(c.requestMethod=="POST"){
-                c.doOutput=true
-                c.setRequestProperty("Content-Type","application/json; charset=utf-8")
-                c.outputStream.use{it.write(body.toByteArray(Charsets.UTF_8))}
+    val cloudUrl=cleanCloudUrl(s.cloudUrl)
+    if(cloudUrl.isBlank()) { onResult(false,"请先填写自己的云端服务地址，留空仅使用本地功能"); return }
+    if(!CloudProtocol.isSecureBase(cloudUrl)){
+        onResult(false,"云端地址必须使用有效 HTTPS 地址（本机调试除外）")
+        return
+    }
+    val route=path.substringBefore('?')
+    val needsAuth=route !in setOf("/api/register","/api/status")
+    if(needsAuth && !isValidCloudApiKey(apiKey)){
+        onResult(false,tr(lang,"API Key 未填写")+" / 格式无效")
+        return
+    }
+    thread {
+        val result=runCatching {
+            val connection=URL(cloudUrl+path).openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod=method.uppercase(java.util.Locale.ROOT)
+                connection.instanceFollowRedirects=false
+                connection.connectTimeout=12000
+                connection.readTimeout=20000
+                if(needsAuth) connection.setRequestProperty("X-API-Key",apiKey)
+                if(connection.requestMethod=="POST"){
+                    connection.doOutput=true
+                    connection.setRequestProperty("Content-Type","application/json; charset=utf-8")
+                    connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                }
+                val status=connection.responseCode
+                val stream=if(status in 200..299) connection.inputStream else connection.errorStream
+                val text=stream?.use { readBoundedHttpBody(it) } ?: ""
+                CloudProtocol.interpret(status,text,route=="/api/sync" && connection.requestMethod=="GET")
+            } finally {
+                connection.disconnect()
             }
-            val respCode=c.responseCode
-            val stream=if(respCode in 200..299) c.inputStream else c.errorStream
-            val respBody=stream?.bufferedReader(Charsets.UTF_8)?.readText() ?: ""
-            if(respCode !in 200..299) "HTTP $respCode: $respBody" else respBody
-        }.fold({it},{tr(lang,"失败")+": ${it.javaClass.simpleName}: ${it.message}"})
-        Handler(Looper.getMainLooper()).post{onResult(!res.startsWith(tr(lang,"失败")) && !res.startsWith("HTTP "),res)}
+        }.getOrElse { CloudReply(false,tr(lang,"失败")+": "+it.javaClass.simpleName) }
+        Handler(Looper.getMainLooper()).post { onResult(result.success,result.message) }
     }
 }
 fun cloudPost(s:App设置,path:String,body:String,lang:String="简体中文",onResult:(Boolean,String)->Unit)=cloudRequest(s,path,"POST",body,lang,onResult)
@@ -2178,12 +2353,18 @@ fun summarizeCloudCheckResponse(text:String):String{
 
 fun formatTsShort(ts:Long):String = if(ts>0) java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ts*1000L)) else "-"
 
-fun parseCloudPayloadResponse(text:String):Pair<List<PhoneNumberRecord>,App设置?>{
+fun parseCloudPayloadResponse(text:String, account:String):Snapshot?{
     return runCatching{
         val obj=JSONObject(text)
-        val payload=if(obj.has("payload")) obj.getJSONObject("payload") else obj
-        parseRecordsJson(payload.toString())
-    }.getOrElse{ Pair(emptyList(),null) }
+        val payload=if(obj.has("payload")) obj.optJSONObject("payload") ?: return@runCatching null else obj
+        val arr=payload.optJSONArray("records") ?: return@runCatching null
+        val settings=if(payload.has("settings") && !payload.isNull("settings")) payload.optJSONObject("settings")?.let{settingsFromJson(it)} else null
+        val records=(0 until arr.length()).map{ arr.getJSONObject(it).let(::parseRecordObject) }
+        val ids = payload.optJSONArray("deletedIds") ?: JSONArray()
+        val removed = (0 until ids.length()).map { ids.getString(it) }.toSet()
+        val revision = if (obj.has("revision")) obj.getLong("revision") else null
+        Snapshot(records.filterNot { it.id in removed },settings,revision,removed,account)
+    }.getOrNull()
 }
 
 fun recordMergeKey(r:PhoneNumberRecord):String{
@@ -2202,10 +2383,11 @@ fun recordAltNumberKey(r:PhoneNumberRecord):String{
 }
 fun recordFreshScore(r:PhoneNumberRecord):String = listOf(r.activatedAt,r.createdAt,r.expireDate).filter{it.isNotBlank()}.maxOrNull() ?: ""
 fun chooseFreshRecord(a:PhoneNumberRecord,b:PhoneNumberRecord):PhoneNumberRecord = if(recordFreshScore(b)>=recordFreshScore(a)) b else a
-fun mergeRecords(cloud:List<PhoneNumberRecord>,local:List<PhoneNumberRecord>):List<PhoneNumberRecord>{
+fun mergeRecords(cloud:List<PhoneNumberRecord>,local:List<PhoneNumberRecord>,deleted:Set<String> = emptySet()):List<PhoneNumberRecord>{
     val out=linkedMapOf<String,PhoneNumberRecord>()
     val numberIndex=mutableMapOf<String,String>()
     fun add(r:PhoneNumberRecord){
+        if (r.id in deleted) return
         val primary=recordMergeKey(r)
         val numKey=recordAltNumberKey(r)
         val existingKey=when{
@@ -2226,9 +2408,12 @@ fun mergeRecords(cloud:List<PhoneNumberRecord>,local:List<PhoneNumberRecord>):Li
 }
 fun mergeCloudSettings(current:App设置,cloud:App设置?):App设置{
     if(cloud==null) return current
-    val keepKey=cleanCloudApiKey(current.cloudApiKey).ifBlank{ cleanCloudApiKey(cloud.cloudApiKey) }
-    val keepUrl=current.cloudUrl.ifBlank{ cloud.cloudUrl.ifBlank{ "https://ccs.ziranaa.top:16670" } }
-    return cloud.copyMut{ cloudApiKey=keepKey; cloudUrl=keepUrl; cloudEnabled=true }
+    return cloud.copyMut {
+        cloudApiKey=current.cloudApiKey
+        cloudUrl=current.cloudUrl
+        cloudEnabled=current.cloudEnabled
+        cloudAutoSync=current.cloudAutoSync
+    }
 }
 
 fun restoreCloudBackupById(st:App设置, backupId:Int, onResult:(Boolean,String)->Unit){
@@ -2236,12 +2421,13 @@ fun restoreCloudBackupById(st:App设置, backupId:Int, onResult:(Boolean,String)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun 设置Page(ctx:Context,s:App设置,records:List<PhoneNumberRecord>,currentVersion:String="0.0.0",onUpdateCheck:(()->Unit)?=null,on:(App设置)->Unit,onTraffic:(PhoneNumberRecord)->Unit={},onDial:(PhoneNumberRecord)->Unit={},onExportJson:()->Unit={},onExportCsv:()->Unit={},onImportText:(String)->Unit={},onCloudRestore:(List<PhoneNumberRecord>,App设置?)->Unit={_,_->},onImportSimHub:(List<PhoneNumberRecord>)->Unit={_->}){
-    var st by remember{s.mutableState()}
+@Composable fun 设置Page(ctx:Context,s:App设置,records:List<PhoneNumberRecord>,openCloud:Boolean=false,currentVersion:String="0.0.0",onUpdateCheck:(()->Unit)?=null,on:(App设置)->Unit,onTraffic:(PhoneNumberRecord)->Unit={},onDial:(PhoneNumberRecord)->Unit={},onExportJson:()->Unit={},onExportCsv:()->Unit={},onImportText:(String)->Unit={},onCloudRestore:(List<PhoneNumberRecord>,App设置?)->Unit={_,_->},onImportSimHub:(List<PhoneNumberRecord>)->Unit={_->}){
+    var st by remember(s){s.mutableState()}
     var cloudMsg by remember{ mutableStateOf("") }
-    var cloudSyncChoice by remember{ mutableStateOf<Pair<List<PhoneNumberRecord>,App设置?>?>(null) }
-    var cloudRestoreChoice by remember{ mutableStateOf<Pair<List<PhoneNumberRecord>,App设置?>?>(null) }
+    var cloudSyncChoice by remember{ mutableStateOf<Snapshot?>(null) }
+    var cloudRestoreChoice by remember{ mutableStateOf<Snapshot?>(null) }
     var cloudOverwriteConfirm by remember{ mutableStateOf(false) }
+    var overwriteBase by remember { mutableStateOf<Snapshot?>(null) }
     var keyGenerateConfirm by remember{ mutableStateOf(false) }
     var keyExistingDialog by remember{ mutableStateOf(false) }
     var keyRegenerateConfirm by remember{ mutableStateOf(false) }
@@ -2348,21 +2534,28 @@ fun restoreCloudBackupById(st:App设置, backupId:Int, onResult:(Boolean,String)
     fun restoreCloudBackup(item:JSONObject){
         val bid=item.optInt("id",0)
         if(bid<=0){ showCloudMsg("备份 ID 无效"); return }
+        val requestAccount=accountScope(st)
         restoreCloudBackupById(st,bid){ok,msg->
+            if (requestAccount!=accountScope(st)) return@restoreCloudBackupById
             if(ok){
                 try{
                     cloudGet(st,"/api/sync"){ok2,msg2->
                         if(ok2){
-                            val (cloudRecords,cloudSettings)=parseCloudPayloadResponse(msg2)
-                            if(cloudRecords.isNotEmpty()){
-                                val ns=mergeCloudSettings(st,cloudSettings)
-                                st=ns
-                                onCloudRestore(cloudRecords,ns)
-                                showCloudMsg("已恢复指定备份：${cloudRecords.size} 个号码，配置已同步")
-                            }else showCloudMsg("已恢复指定备份")
-                        }else showCloudMsg("已恢复指定备份")
+                            if (requestAccount!=accountScope(st)) return@cloudGet
+                            val cloudData=parseCloudPayloadResponse(msg2,requestAccount)
+                            if(cloudData!=null){
+                                val (cloudRecords,cloudSettings)=cloudData
+                                if(cloudRecords.isNotEmpty()){
+                                    val ns=mergeCloudSettings(st,cloudSettings)
+                                    st=ns
+                                    acknowledgeDeletes(ctx,ns,cloudRecords.map { it.id }.toSet())
+                                    onCloudRestore(cloudRecords,ns)
+                                    showCloudMsg("已恢复指定备份：${cloudRecords.size} 个号码，配置已同步")
+                                }else showCloudMsg("已恢复指定备份，但云端数据为空")
+                            }else showCloudMsg("云端返回数据格式无效，已停止恢复")
+                        }else showCloudMsg("已恢复指定备份，但读取云端数据失败")
                         loadCloudOverview()
-        loadCloudReminderStatus()
+                        loadCloudReminderStatus()
                         loadCloudBackups()
                     }
                 }catch(_:Exception){
@@ -2374,16 +2567,16 @@ fun restoreCloudBackupById(st:App设置, backupId:Int, onResult:(Boolean,String)
         }
     }
     val bgPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? -> if(uri!=null){ st=st.copyMut{backgroundUri=uri.toString()}; on(st) } }
-    Column(Modifier.fillMaxSize().background(if(st.dark) Color(0xFF0B0F17) else Color(0xFFF2F3F7)).verticalScroll(rememberScrollState()).padding(horizontal=18.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-    LaunchedEffect(Unit){
-        loadCloudOverview()
-    }
+    Column(Modifier.fillMaxSize().background(IOS.bg).verticalScroll(rememberScrollState()).padding(bottom=LocalBarSpace.current).padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+        LaunchedEffect(Unit){
+            if(st.cloudEnabled && CloudProtocol.isSecureBase(st.cloudUrl)) loadCloudOverview()
+        }
         SettingsSection(L("外观")){
             IOSSwitchRow(L("深色模式"),st.dark){ st=st.copyMut{dark=it}; on(st) }
             IOSSwitchRow(L("显示首页卡片国旗"),st.showFlag){ st=st.copyMut{showFlag=it}; on(st) }
             IOSSwitchRow("银行卡风格卡片显示",st.bankCardStyle){ st=st.copyMut{bankCardStyle=it}; on(st) }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Button({bgPicker.launch("image/*")},shape=RoundedCornerShape(14.dp)){Text(L("更改背景图片"))}
+                IOSButton({bgPicker.launch("image/*")},shape=RoundedCornerShape(14.dp)){Text(L("更改背景图片"))}
                 TextButton({st=st.copyMut{backgroundUri=""};on(st)}){Text(L("清除"))}
             }
             if(st.backgroundUri.isNotBlank()){
@@ -2395,25 +2588,37 @@ fun restoreCloudBackupById(st:App设置, backupId:Int, onResult:(Boolean,String)
         SettingsSection(L("提醒设置")){
             IOSSwitchRow(L("开启到期提醒"),st.reminderEnabled){ st=st.copyMut{reminderEnabled=it}; on(st) }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)){ listOf(1,3,7).forEach{ d-> IOSChip(L("提前")+cycleText(LocalAppLanguage.current,d),st.remind天==d,Modifier.weight(1f)){ st=st.copyMut{remind天=d}; on(st) } } }
-            OutlinedTextField(st.remind天.toString(),{st=st.copyMut{remind天=it.toIntOrNull()?:7};on(st)},modifier=Modifier.fillMaxWidth(),label={Text(L("自定义提前天数"))},singleLine=true)
+            IOSInput(st.remind天.toString(),{st=st.copyMut{remind天=it.toIntOrNull()?:7};on(st)},Modifier.fillMaxWidth(),label={Text(L("自定义提前天数"))})
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                OutlinedTextField(st.remindHour.toString(),{st=st.copyMut{remindHour=(it.toIntOrNull()?:9).coerceIn(0,23)};on(st)},modifier=Modifier.weight(1f),label={Text(L("小时"))},singleLine=true)
-                OutlinedTextField(st.remindMinute.toString(),{st=st.copyMut{remindMinute=(it.toIntOrNull()?:0).coerceIn(0,59)};on(st)},modifier=Modifier.weight(1f),label={Text(L("分钟"))},singleLine=true)
+                IOSInput(st.remindHour.toString(),{st=st.copyMut{remindHour=(it.toIntOrNull()?:9).coerceIn(0,23)};on(st)},Modifier.weight(1f),label={Text(L("小时"))})
+                IOSInput(st.remindMinute.toString(),{st=st.copyMut{remindMinute=(it.toIntOrNull()?:0).coerceIn(0,59)};on(st)},Modifier.weight(1f),label={Text(L("分钟"))})
             }
         }
         TrafficInterfaceSettings(st,{ ns-> st=ns; on(st) })
 
-        SettingsSection(S("云端提醒")){
-            IOSSwitchRow(S("启用云端提醒"),st.cloudEnabled){ st=st.copyMut{cloudEnabled=it}; on(st) }
-            PlainInput(S("服务地址"),st.cloudUrl){ st=st.copyMut{cloudUrl=it}; on(st) }
-            Text(S("服务地址说明"),fontSize=11.sp,color=Color(0xFF8A94A6),lineHeight=16.sp)
-            IOSSwitchRow(S("自动同步"),st.cloudAutoSync){ st=st.copyMut{cloudAutoSync=it}; on(st) }
+        SettingsSection(S("云端提醒"),initiallyOpen=openCloud){
+            Text("同步会上传号码、备注、eSIM 信息及通知配置（含凭据）。服务端可读取，请只使用可信服务。测试通知只发送对应渠道配置。",fontSize=12.sp,color=Color(0xFFD35400))
+            Text("默认仅保存在本机。旧备份服务已下线。修改服务地址需重新填写 Key，导入配置后请手动开启云同步。",fontSize=12.sp,color=Color(0xFF8A94A6))
+            PlainInput(S("服务地址"),st.cloudUrl){ value ->
+                if (value != st.cloudUrl) {
+                    st=st.copyMut { cloudUrl=value; cloudApiKey=""; cloudEnabled=false; cloudAutoSync=false }
+                    on(st)
+                }
+            }
+            IOSSwitchRow(S("启用云端提醒"),st.cloudEnabled){ enabled ->
+                if(enabled && !CloudProtocol.isSecureBase(st.cloudUrl)) showCloudMsg("请先填写有效的 HTTPS 服务地址")
+                else { st=st.copyMut { cloudEnabled=enabled; if(!enabled) cloudAutoSync=false }; on(st) }
+            }
+            IOSSwitchRow(S("自动同步"),st.cloudAutoSync){ enabled ->
+                if(enabled && (!st.cloudEnabled || !isValidCloudApiKey(st.cloudApiKey))) showCloudMsg("请先配置服务地址和 Key 并启用云端提醒")
+                else { st=st.copyMut{cloudAutoSync=enabled}; on(st) }
+            }
             Text(S("自动同步说明"),fontSize=11.sp,color=Color(0xFF8A94A6),lineHeight=16.sp)
-            PlainInput("API Key",st.cloudApiKey){ st=st.copyMut{cloudApiKey=cleanCloudApiKey(it)}; on(st) }
+            PlainInput("API Key",st.cloudApiKey){ st=st.copyMut{cloudApiKey=cleanCloudApiKey(it); cloudAutoSync=false}; on(st) }
             Text(S("API Key说明"),fontSize=11.sp,color=Color(0xFF8A94A6),lineHeight=16.sp)
-            Text(S("当前 API Key：")+if(st.cloudApiKey.isNotBlank()) cleanCloudApiKey(st.cloudApiKey) else S("未设置"),fontSize=12.sp,color=Color(0xFF8A94A6),lineHeight=17.sp)
+            Text(S("当前 API Key：")+if(st.cloudApiKey.isNotBlank()) "••••"+cleanCloudApiKey(st.cloudApiKey).takeLast(4) else S("未设置"),fontSize=12.sp,color=Color(0xFF8A94A6),lineHeight=17.sp)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Button({
+                IOSButton({
                     cloudGet(st,"/api/key-info"){ok,msg->
                         if(ok){
                             showCloudMsg("云端 Key 有效")
@@ -2424,38 +2629,42 @@ fun restoreCloudBackupById(st:App设置, backupId:Int, onResult:(Boolean,String)
                 },shape=RoundedCornerShape(14.dp),modifier=Modifier.weight(1f)){Text(S("测试连接"))}
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Button({
+                IOSButton({
                     if(st.cloudApiKey.isNotBlank()) {
                         val clipboard=ctx.getSystemService(android.content.ClipboardManager::class.java)
                         clipboard.setPrimaryClip(android.content.ClipData.newPlainText("api key",cleanCloudApiKey(st.cloudApiKey)))
                         showCloudMsg(S("已复制 API Key"))
                     }else showCloudMsg(S("请先生成或填写 API Key"))
                 },shape=RoundedCornerShape(14.dp),modifier=Modifier.weight(1f)){Text(S("复制 Key"))}
-                Button({
+                IOSButton({
                     val existing=cleanCloudApiKey(st.cloudApiKey)
                     if(existing.isBlank() || !isValidCloudApiKey(existing)) keyGenerateConfirm=true else keyExistingDialog=true
                 },shape=RoundedCornerShape(14.dp),modifier=Modifier.weight(1f)){Text(if(cleanCloudApiKey(st.cloudApiKey).isBlank()) S("生成我的 Key") else "更换 Key")}
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Button({
+                IOSButton({
+                    val requestAccount=accountScope(st)
                     cloudGet(st,"/api/sync"){ok,msg->
+                        if (requestAccount!=accountScope(st)) return@cloudGet
                         if(ok){
-                            val cloudData=parseCloudPayloadResponse(msg)
-                            if(cloudData.first.isNotEmpty()){
-                                if(records.isEmpty()) showCloudMsg("云端已有数据，请先从云端恢复") else cloudSyncChoice=cloudData
+                            val cloudData=parseCloudPayloadResponse(msg,requestAccount)
+                            if(cloudData==null) showCloudMsg("云端返回数据格式无效，已停止同步")
+                            else if(cloudData.first.isNotEmpty()){
+                                if(records.isEmpty() && pendingDeletes(ctx,st).isEmpty()) showCloudMsg("云端已有数据，请先从云端恢复") else cloudSyncChoice=cloudData
                             }else{
-                                if(records.isEmpty()) showCloudMsg("本地暂无号码") else cloudPost(st,"/api/sync",cloudPayload(records,st)){ok2,msg2-> showCloudMsg(if(ok2) S("同步成功") else msg2); if(ok2){ loadCloudOverview(); loadCloudReminderStatus(); cloudPost(st,"/api/check-now",cloudPayload(records,st)){_,_->} } }
+                                pushSnapshot(ctx,cloudData,records,st){ok2,msg2-> showCloudMsg(if(ok2) S("同步成功") else msg2); if(ok2){ loadCloudOverview(); loadCloudReminderStatus(); cloudPost(st,"/api/check-now","{}"){_,_->} } }
                             }
-                        }else if(msg.contains("404") || msg.contains("暂无") || msg.contains("no cloud data",true)){
-                            if(records.isEmpty()) showCloudMsg("本地暂无号码") else cloudPost(st,"/api/sync",cloudPayload(records,st)){ok2,msg2-> showCloudMsg(if(ok2) S("同步成功") else msg2); if(ok2){ loadCloudOverview(); loadCloudReminderStatus(); cloudPost(st,"/api/check-now",cloudPayload(records,st)){_,_->} } }
                         }else showCloudMsg(msg)
                     }
                 },shape=RoundedCornerShape(14.dp),modifier=Modifier.weight(1f)){Text(S("同步到云端"))}
-                Button({
+                IOSButton({
+                    val requestAccount=accountScope(st)
                     cloudGet(st,"/api/sync"){ok,msg->
+                        if (requestAccount!=accountScope(st)) return@cloudGet
                         if(ok){
-                            val cloudData=parseCloudPayloadResponse(msg)
-                            if(cloudData.first.isNotEmpty()){
+                            val cloudData=parseCloudPayloadResponse(msg,requestAccount)
+                            if(cloudData==null) showCloudMsg("云端返回数据格式无效，已停止恢复")
+                            else if(cloudData.first.isNotEmpty()){
                                 if(records.isNotEmpty()) cloudRestoreChoice=cloudData
                                 else { val ns=mergeCloudSettings(st,cloudData.second); st=ns; onCloudRestore(cloudData.first,ns); showCloudMsg(S("云端恢复成功")+"：${cloudData.first.size} "+S("个号码")) }
                             }else showCloudMsg(S("云端暂无数据"))
@@ -2493,16 +2702,16 @@ fun restoreCloudBackupById(st:App设置, backupId:Int, onResult:(Boolean,String)
             IOSSwitchRow(S("通知一键发邮件"),st.emailQuickEnabled){ st=st.copyMut{emailQuickEnabled=it}; on(st) }
             Text(S("本地通知说明"),fontSize=11.sp,color=Color(0xFF8A94A6),lineHeight=16.sp)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Button({ cloudPost(st,"/api/test-telegram",cloudPayload(records,st)){ok,msg-> showCloudMsg(if(ok) S("TG 测试已发送") else msg) } },shape=RoundedCornerShape(14.dp),modifier=Modifier.weight(1f)){Text(S("测试TG"))}
-                Button({ cloudPost(st,"/api/test-email",cloudPayload(records,st)){ok,msg-> showCloudMsg(if(ok) S("邮件测试已发送") else msg) } },shape=RoundedCornerShape(14.dp),modifier=Modifier.weight(1f)){Text(S("测试邮件"))}
+                IOSButton({ cloudPost(st,"/api/test-telegram",channelTestPayload(st,"telegram")){ok,msg-> showCloudMsg(if(ok) S("TG 测试已发送") else msg) } },shape=RoundedCornerShape(14.dp),modifier=Modifier.weight(1f)){Text(S("测试TG"))}
+                IOSButton({ cloudPost(st,"/api/test-email",channelTestPayload(st,"email")){ok,msg-> showCloudMsg(if(ok) S("邮件测试已发送") else msg) } },shape=RoundedCornerShape(14.dp),modifier=Modifier.weight(1f)){Text(S("测试邮件"))}
             }
-            Button({ cloudPost(st,"/api/check-now",cloudPayload(records,st)){ok,msg-> showCloudMsg(if(ok) summarizeCloudCheckResponse(msg) else msg); if(ok) loadCloudReminderStatus() } },shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()){Text(S("立即检查到期"))}
+            IOSButton({ cloudPost(st,"/api/check-now","{}"){ok,msg-> showCloudMsg(if(ok) summarizeCloudCheckResponse(msg) else msg); if(ok) loadCloudReminderStatus() } },shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()){Text(S("立即检查到期"))}
             Text(S("云端服务说明"),fontSize=12.sp,color=Color(0xFF8A94A6),lineHeight=17.sp)
             if(cleanCloudApiKey(st.cloudApiKey).isNotBlank()){
-                Text("云端自动检查：每日服务器执行",fontSize=12.sp,color=Color(0xFF374151),lineHeight=17.sp)
-                Text("上次检查：${formatTsShort(cloudReminderLastCheck)}",fontSize=12.sp,color=Color(0xFF374151),lineHeight=17.sp)
-                Text("下次检查：${formatTsShort(cloudReminderNextCheck)}",fontSize=12.sp,color=Color(0xFF374151),lineHeight=17.sp)
-                Text("当前即将到期：${if(cloudReminderDueNow>=0) cloudReminderDueNow.toString() else "-"}",fontSize=12.sp,color=Color(0xFF374151),lineHeight=17.sp)
+                Text("云端自动检查：每日服务器执行",fontSize=12.sp,color=IOS.label,lineHeight=17.sp)
+                Text("上次检查：${formatTsShort(cloudReminderLastCheck)}",fontSize=12.sp,color=IOS.label,lineHeight=17.sp)
+                Text("下次检查：${formatTsShort(cloudReminderNextCheck)}",fontSize=12.sp,color=IOS.label,lineHeight=17.sp)
+                Text("当前即将到期：${if(cloudReminderDueNow>=0) cloudReminderDueNow.toString() else "-"}",fontSize=12.sp,color=IOS.label,lineHeight=17.sp)
                 if(cloudReminderStats.isNotBlank()) Text(cloudReminderStats,fontSize=12.sp,color=Color(0xFF8A94A6),lineHeight=17.sp)
             }
             if(cloudMsg.isNotBlank()) Text(cloudMsg,fontSize=12.sp,color=Color(0xFF007AFF),lineHeight=17.sp)
@@ -2513,16 +2722,16 @@ fun restoreCloudBackupById(st:App设置, backupId:Int, onResult:(Boolean,String)
             if(cleanCloudApiKey(st.cloudApiKey).isBlank()){
                 Text("未设置 API Key，无法查看云端数据状态。",fontSize=12.sp,color=Color(0xFF8A94A6),lineHeight=17.sp)
             }else{
-                Text("当前 Key：${cloudOverviewKeyTail.ifBlank { "..." }}",fontSize=12.sp,color=Color(0xFF374151))
-                Text("云端号码：${if(cloudOverviewKeyRecords>=0) cloudOverviewKeyRecords.toString() else "-"}",fontSize=13.sp,color=Color(0xFF374151))
-                Text("云端配置：${if(cloudOverviewHasSettings) "已同步" else "未同步"}",fontSize=13.sp,color=Color(0xFF374151))
-                Text("上次同步：${if(cloudOverviewUpdatedAt>0) java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(cloudOverviewUpdatedAt)) else "-"}",fontSize=13.sp,color=Color(0xFF374151))
+                Text("当前 Key：${cloudOverviewKeyTail.ifBlank { "..." }}",fontSize=12.sp,color=IOS.label)
+                Text("云端号码：${if(cloudOverviewKeyRecords>=0) cloudOverviewKeyRecords.toString() else "-"}",fontSize=13.sp,color=IOS.label)
+                Text("云端配置：${if(cloudOverviewHasSettings) "已同步" else "未同步"}",fontSize=13.sp,color=IOS.label)
+                Text("上次同步：${if(cloudOverviewUpdatedAt>0) java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(cloudOverviewUpdatedAt)) else "-"}",fontSize=13.sp,color=IOS.label)
                 if(cloudMsg.isNotBlank()) Text(cloudMsg,fontSize=12.sp,color=Color(0xFF007AFF),lineHeight=17.sp)
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    Button({ loadCloudOverview(); loadCloudReminderStatus() },shape=RoundedCornerShape(14.dp),modifier=Modifier.weight(1f)){ Text("刷新状态") }
-                    Button({ loadCloudBackups() },shape=RoundedCornerShape(14.dp),modifier=Modifier.weight(1f)){ Text(if(cloudBackupLoading) "加载中..." else "查看备份") }
+                    IOSButton({ loadCloudOverview(); loadCloudReminderStatus() },shape=RoundedCornerShape(14.dp),modifier=Modifier.weight(1f)){ Text("刷新状态") }
+                    IOSButton({ loadCloudBackups() },shape=RoundedCornerShape(14.dp),modifier=Modifier.weight(1f)){ Text(if(cloudBackupLoading) "加载中..." else "查看备份") }
                     if(cloudBackupsTotal>cloudBackups.size){
-                        Button({ loadCloudBackups(cloudBackupsLimit+20) },shape=RoundedCornerShape(14.dp),modifier=Modifier.weight(1f)){ Text("加载更多") }
+                        IOSButton({ loadCloudBackups(cloudBackupsLimit+20) },shape=RoundedCornerShape(14.dp),modifier=Modifier.weight(1f)){ Text("加载更多") }
                     }
                 }
                 if(cloudBackupsTotal>0){
@@ -2538,7 +2747,7 @@ fun restoreCloudBackupById(st:App设置, backupId:Int, onResult:(Boolean,String)
                         val timeText=if(ts>0) java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ts)) else "-"
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(0.6.dp,Color(0xFFE5E7EB),RoundedCornerShape(12.dp)).clickable{ showCloudBackupRestoreConfirm=item }.padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
                             Column(Modifier.weight(1f)){
-                                Text("$reason  ·  ${recordsCount}条",fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=Color(0xFF111827),maxLines=1,overflow=TextOverflow.Ellipsis)
+                                Text("$reason  ·  ${recordsCount}条",fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=IOS.label,maxLines=1,overflow=TextOverflow.Ellipsis)
                                 Text("$timeText  ·  ID $rid",fontSize=12.sp,color=Color(0xFF8A94A6))
                             }
                             Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
@@ -2551,7 +2760,7 @@ fun restoreCloudBackupById(st:App设置, backupId:Int, onResult:(Boolean,String)
                     Text("暂无云端备份记录",fontSize=12.sp,color=Color(0xFF8A94A6),lineHeight=17.sp)
                 }
 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    Button({ showCloudCleanDialog=true },shape=RoundedCornerShape(14.dp),modifier=Modifier.weight(1f)){ Text("清理旧备份") }
+                    IOSButton({ showCloudCleanDialog=true },shape=RoundedCornerShape(14.dp),modifier=Modifier.weight(1f)){ Text("清理旧备份") }
                 }
             }
         }
@@ -2578,16 +2787,11 @@ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
             if(exportSimHub){
                 val json = com.sansim.app.util.SimHubCompat.exportToJson(records)
                 val exportTitle=L("导出 SimHub")
-                AlertDialog(onDismissRequest={exportSimHub=false},
+                IOSAlert(onDismissRequest={exportSimHub=false},
                     title={Text(L("导出 SimHub JSON"))},
                     text={Text(L("已生成")+" ${records.size} "+L("个号码的 SimHub 兼容 JSON"))},
-                    confirmButton={
-                        Row{
-                            Button({shareExportFile(ctx,"simj-simhub-export.json","application/json",json,exportTitle)},colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF007AFF))){Text(L("分享"))}
-                            Spacer(Modifier.width(8.dp))
-                            Button({exportSimHub=false},colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF8E8E93))){Text(L("关闭"))}
-                        }
-                    })
+                    confirmButton={TextButton(onClick={shareExportFile(ctx,"simj-simhub-export.json","application/json",json,exportTitle)}){Text(L("分享"))}},
+                    dismissButton={TextButton(onClick={exportSimHub=false}){Text(L("关闭"))}})
             }
             val simHubImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){ uri->
                 if(uri!=null){
@@ -2610,18 +2814,17 @@ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                 Box(Modifier.size(34.dp).clip(RoundedCornerShape(17.dp)).background(Color(0xFF007AFF)),contentAlignment=Alignment.Center){Text("i",color=Color.White,fontWeight=FontWeight.Bold)}
                 Spacer(Modifier.width(10.dp))
-                Text("simJ v"+currentVersion+"\n"+L("开发者")+"：伍六柒\n"+L("本地数据存储"),fontSize=13.sp,color=Color(0xFF4B5563),lineHeight=20.sp)
+                Text("simJ v"+currentVersion+"\n"+L("开发者")+"：伍六柒\n"+L("本地数据存储"),fontSize=13.sp,color=IOS.sub,lineHeight=20.sp)
             }
             Spacer(Modifier.height(8.dp))
             var checking by remember { mutableStateOf(false) }
             LaunchedEffect(checking) { if(checking) { kotlinx.coroutines.delay(2000); checking=false } }
-            Button(
+            IOSButton(
                 onClick = {
                     checking = true
                     onUpdateCheck?.invoke()
                 },
                 enabled = !checking,
-                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (checking) {
@@ -2687,12 +2890,9 @@ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
             onDismiss={cloudSyncChoice=null},
             onPrimary={
                 cloudSyncChoice=null
-                val merged=mergeRecords(cloudRecords,records)
-                val ns=mergeCloudSettings(st,cloudSettings)
-                st=ns
-                cloudPost(ns,"/api/sync",cloudPayload(merged,ns)){ok,msg-> showCloudMsg(if(ok) "合并同步成功：${merged.size} 个号码" else msg); if(ok) loadCloudOverview() }
+                pushSnapshot(ctx,data,records,st){ok,msg-> showCloudMsg(if(ok) "合并同步成功" else msg); if(ok) loadCloudOverview() }
             },
-            onSecondary={ cloudSyncChoice=null; cloudOverwriteConfirm=true }
+            onSecondary={ overwriteBase=data; cloudSyncChoice=null; cloudOverwriteConfirm=true }
         )
     }
     if(cloudOverwriteConfirm){
@@ -2701,7 +2901,9 @@ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
             if(records.isEmpty()){
                 showCloudMsg("本地暂无号码")
             }else{
-                cloudPost(st,"/api/sync",cloudPayload(records,st)){ok,msg-> showCloudMsg(if(ok) "覆盖云端完成：${records.size} 个号码" else msg); if(ok) loadCloudOverview() }
+                overwriteBase?.let { base ->
+                    pushSnapshot(ctx,base,records,st,true){ok,msg-> showCloudMsg(if(ok) "覆盖云端完成" else msg); if(ok) loadCloudOverview() }
+                }
             }
         })
     }
@@ -2715,10 +2917,10 @@ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
         })
     }
     showCloudBackupDetailId?.let{ bid ->
-        Dialog(onDismissRequest={showCloudBackupDetailId=null; cloudBackupDetailBackup=null; cloudBackupDetailSummary=null}){
-            Surface(shape=RoundedCornerShape(24.dp),color=Color(0xFFF2F3F7),tonalElevation=0.dp,modifier=Modifier.fillMaxWidth()){
+        IOSSheet(onDismissRequest={showCloudBackupDetailId=null; cloudBackupDetailBackup=null; cloudBackupDetailSummary=null}){
+            Surface(shape=RoundedCornerShape(24.dp),color=IOS.panel,tonalElevation=0.dp,modifier=Modifier.fillMaxWidth()){
                 Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                    Text("备份详情",fontSize=20.sp,fontWeight=FontWeight.Bold,color=Color(0xFF111827),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                    Text("备份详情",fontSize=20.sp,fontWeight=FontWeight.Bold,color=IOS.label,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
                     if(cloudBackupDetailLoading){
                         Text("加载中...",fontSize=13.sp,color=Color(0xFF8A94A6))
                     }else{
@@ -2731,29 +2933,29 @@ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             val cnt=b.optInt("records_count",0)
                             val ts=b.optLong("created_at",0)*1000L
                             val timeText=if(ts>0) java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ts)) else "-"
-                            Text("ID：${b.optInt("id",0)}",fontSize=13.sp,color=Color(0xFF374151))
-                            Text("类型：$reason",fontSize=13.sp,color=Color(0xFF374151))
-                            Text("号码数：$cnt",fontSize=13.sp,color=Color(0xFF374151))
-                            Text("时间：$timeText",fontSize=13.sp,color=Color(0xFF374151))
+                            Text("ID：${b.optInt("id",0)}",fontSize=13.sp,color=IOS.label)
+                            Text("类型：$reason",fontSize=13.sp,color=IOS.label)
+                            Text("号码数：$cnt",fontSize=13.sp,color=IOS.label)
+                            Text("时间：$timeText",fontSize=13.sp,color=IOS.label)
                             if(sum!=null){
                                 val keys=sum.optJSONArray("settingsKeys")
                                 if(keys!=null && keys.length()>0){
                                     Text("配置字段",fontSize=13.sp,color=Color(0xFF8A94A6))
-                                    Text((0 until keys.length()).joinToString(", "){ keys.optString(it) },fontSize=12.sp,color=Color(0xFF374151),lineHeight=17.sp)
+                                    Text((0 until keys.length()).joinToString(", "){ keys.optString(it) },fontSize=12.sp,color=IOS.label,lineHeight=17.sp)
                                 }
                                 val samples=sum.optJSONArray("recordSamples")
                                 if(samples!=null && samples.length()>0){
                                     Text("号码摘要",fontSize=13.sp,color=Color(0xFF8A94A6))
                                     for(i in 0 until samples.length()){
                                         val r=samples.getJSONObject(i)
-                                        Text("${r.optString("countryCode","")} ${"*".repeat(0)}${r.optString("number","")}  ${r.optString("operator","")}  ${r.optString("expireDate","")}",fontSize=12.sp,color=Color(0xFF374151))
+                                        Text("${r.optString("countryCode","")} ${"*".repeat(0)}${r.optString("number","")}  ${r.optString("operator","")}  ${r.optString("expireDate","")}",fontSize=12.sp,color=IOS.label)
                                     }
                                 }
                             }
                         }
                     }
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                        Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).clickable{showCloudBackupDetailId=null; cloudBackupDetailBackup=null; cloudBackupDetailSummary=null},contentAlignment=Alignment.Center){Text("关闭",fontSize=16.sp,fontWeight=FontWeight.SemiBold,color=Color(0xFF007AFF))}
+                        Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp)).background(IOS.fill).clickable{showCloudBackupDetailId=null; cloudBackupDetailBackup=null; cloudBackupDetailSummary=null},contentAlignment=Alignment.Center){Text("关闭",fontSize=16.sp,fontWeight=FontWeight.SemiBold,color=Color(0xFF007AFF))}
                         Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF007AFF)).clickable{
                             showCloudBackupDetailId=null
                             cloudBackupDetailBackup?.let{ showCloudBackupRestoreConfirm=it }
@@ -2764,14 +2966,14 @@ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
         }
     }
     if(showCloudCleanDialog){
-        Dialog(onDismissRequest={showCloudCleanDialog=false}){
-            Surface(shape=RoundedCornerShape(24.dp),color=Color(0xFFF2F3F7),tonalElevation=0.dp,modifier=Modifier.fillMaxWidth()){
-                Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                    Text("清理旧备份",fontSize=20.sp,fontWeight=FontWeight.Bold,color=Color(0xFF111827),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
-                    Text("只保留最近 N 条备份。设置为 0 将清空当前 Key 的全部备份。",fontSize=14.sp,color=Color(0xFF6B7280),lineHeight=20.sp,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
-                    OutlinedTextField(value=cloudCleanKeepText,onValueChange={cloudCleanKeepText=it.filter{ch->ch.isDigit()}},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("保留条数")})
+        IOSSheet(onDismissRequest={showCloudCleanDialog=false}){
+            Surface(shape=RoundedCornerShape(24.dp),color=IOS.panel,tonalElevation=0.dp,modifier=Modifier.fillMaxWidth()){
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                    Text("清理旧备份",fontSize=20.sp,fontWeight=FontWeight.Bold,color=IOS.label,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                    Text("只保留最近 N 条备份。设置为 0 将清空当前 Key 的全部备份。",fontSize=14.sp,color=IOS.sub,lineHeight=20.sp,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                    IOSInput(cloudCleanKeepText,{cloudCleanKeepText=it.filter{ch->ch.isDigit()}},Modifier.fillMaxWidth(),label={Text("保留条数")})
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                        Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).clickable{showCloudCleanDialog=false},contentAlignment=Alignment.Center){Text("取消",fontSize=16.sp,fontWeight=FontWeight.SemiBold,color=Color(0xFF007AFF))}
+                        Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp)).background(IOS.fill).clickable{showCloudCleanDialog=false},contentAlignment=Alignment.Center){Text("取消",fontSize=16.sp,fontWeight=FontWeight.SemiBold,color=Color(0xFF007AFF))}
                         Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF007AFF)).clickable{
                             showCloudCleanDialog=false
                             val keep=cloudCleanKeepText.toIntOrNull()?:20
@@ -2798,19 +3000,23 @@ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
             onDismiss={cloudRestoreChoice=null},
             onPrimary={
                 cloudRestoreChoice=null
-                val merged=mergeRecords(cloudRecords,records)
-                val ns=mergeCloudSettings(st,cloudSettings)
-                st=ns
-                onCloudRestore(merged,ns)
-                cloudPost(ns,"/api/sync",cloudPayload(merged,ns)){_,_->}
-                showCloudMsg("合并恢复完成：${merged.size} 个号码，配置已同步")
+                if (data.account == accountScope(st)) {
+                    val merged=mergeRecords(cloudRecords,records,data.deleted + pendingDeletes(ctx,st))
+                    val ns=mergeCloudSettings(st,cloudSettings)
+                    st=ns
+                    onCloudRestore(merged,ns)
+                    showCloudMsg("合并恢复完成：${merged.size} 个号码，云端未修改")
+                } else showCloudMsg("账号已更换，请重新读取")
             },
             onSecondary={
                 cloudRestoreChoice=null
-                val ns=mergeCloudSettings(st,cloudSettings)
-                st=ns
-                onCloudRestore(cloudRecords,ns)
-                showCloudMsg("云端恢复成功：${cloudRecords.size} 个号码，配置已同步")
+                if (data.account == accountScope(st)) {
+                    val ns=mergeCloudSettings(st,cloudSettings)
+                    st=ns
+                    acknowledgeDeletes(ctx,ns,cloudRecords.map { it.id }.toSet())
+                    onCloudRestore(cloudRecords,ns)
+                    showCloudMsg("云端恢复成功：${cloudRecords.size} 个号码，配置已同步")
+                } else showCloudMsg("账号已更换，请重新读取")
             }
         )
     }
@@ -2820,19 +3026,19 @@ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
 @Composable fun IOSSection(title:String,content:@Composable ColumnScope.()->Unit){
     Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
         Text(title,fontSize=13.sp,color=Color(0xFF8A94A6),modifier=Modifier.padding(start=4.dp))
-        Card(shape=RoundedCornerShape(20.dp),colors=CardDefaults.cardColors(containerColor=dk(Color(0xFF1C1C1E).copy(alpha=.82f),Color.White.copy(alpha=.82f))),elevation=CardDefaults.cardElevation(0.dp),modifier=Modifier.fillMaxWidth().border(.7.dp,dk(Color(0xFF2C2C2E).copy(alpha=.9f),Color.White.copy(alpha=.9f)),RoundedCornerShape(20.dp))){
+        Surface(shape=IOS.group,color=IOS.panel,modifier=Modifier.fillMaxWidth()){
             Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){content()}
         }
     }
 }
 
-@Composable fun SettingsSection(title:String,content:@Composable ColumnScope.()->Unit){
-    var expanded by remember(title){ mutableStateOf(false) }
+@Composable fun SettingsSection(title:String,initiallyOpen:Boolean=false,content:@Composable ColumnScope.()->Unit){
+    var expanded by remember(title){ mutableStateOf(initiallyOpen) }
     Column(verticalArrangement=Arrangement.spacedBy(0.dp)){
-        Surface(shape=RoundedCornerShape(if(expanded) 20.dp else 18.dp),color=dk(Color(0xFF1C1C1E).copy(alpha=.88f),Color.White.copy(alpha=.88f)),tonalElevation=0.dp,modifier=Modifier.fillMaxWidth().border(.7.dp,dk(Color(0xFF38383A).copy(alpha=.95f),Color.White.copy(alpha=.95f)),RoundedCornerShape(if(expanded) 20.dp else 18.dp))){
+        Surface(shape=IOS.group,color=IOS.panel,modifier=Modifier.fillMaxWidth().animateContentSize()){
             Column{
                 Row(Modifier.fillMaxWidth().height(52.dp).clickable{expanded=!expanded}.padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically){
-                    Text(title,fontSize=16.sp,fontWeight=FontWeight.SemiBold,color=dk(Color(0xFFE5E5E7),Color(0xFF111827)),modifier=Modifier.weight(1f))
+                    Text(title,fontSize=16.sp,fontWeight=FontWeight.SemiBold,color=IOS.label,modifier=Modifier.weight(1f))
                     Text(if(expanded) "⌃" else "›",fontSize=22.sp,color=Color(0xFF8A94A6),fontWeight=FontWeight.SemiBold)
                 }
                 if(expanded){
@@ -2844,22 +3050,19 @@ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
     }
 }
 @Composable fun IOSSwitchRow(title:String,checked:Boolean,onChecked:(Boolean)->Unit){
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-        Text(title,fontSize=16.sp,color=dk(Color(0xFFE5E5E7),Color(0xFF111827))); Switch(checked,onChecked)
-    }
+    IOSSwitch(title,checked,onChecked)
 }
 
 fun App设置.mutableState()= mutableStateOf(this)
 
 @Composable fun CloudDataChoiceDialog(title:String,message:String,primary:String,secondary:String,dangerSecondary:Boolean=false,onDismiss:()->Unit,onPrimary:()->Unit,onSecondary:()->Unit){
-    Dialog(onDismissRequest=onDismiss){
-        Surface(shape=RoundedCornerShape(24.dp),color=Color(0xFFF2F3F7),tonalElevation=0.dp,modifier=Modifier.fillMaxWidth()){
-            Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                Text(title,fontSize=20.sp,fontWeight=FontWeight.Bold,color=Color(0xFF111827),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
-                Text(message,fontSize=14.sp,color=Color(0xFF6B7280),lineHeight=20.sp,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
-                Button(onPrimary,modifier=Modifier.fillMaxWidth().height(48.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF007AFF))){Text(primary,fontSize=16.sp,fontWeight=FontWeight.SemiBold)}
-                Button(onSecondary,modifier=Modifier.fillMaxWidth().height(46.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=if(dangerSecondary) Color(0xFFFF3B30) else Color.White,contentColor=if(dangerSecondary) Color.White else Color(0xFF007AFF))){Text(secondary,fontSize=15.sp,fontWeight=FontWeight.SemiBold)}
-                TextButton(onDismiss){Text(L("取消"),color=Color(0xFF007AFF))}
+    IOSSheet(onDismissRequest=onDismiss){
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally){
+            Text(title,style=MaterialTheme.typography.titleMedium,color=IOS.label,modifier=Modifier.padding(8.dp))
+            Text(message,fontSize=14.sp,color=IOS.sub,modifier=Modifier.padding(horizontal=20.dp,vertical=10.dp),textAlign=TextAlign.Center)
+            listOf(Triple(primary,onPrimary,IOS.blue),Triple(secondary,onSecondary,if(dangerSecondary) IOS.red else IOS.blue),Triple(L("取消"),onDismiss,IOS.blue)).forEach { (caption,action,tint) ->
+                IOSDividerLine()
+                TextButton(onClick=action,modifier=Modifier.fillMaxWidth().heightIn(min=50.dp)){Text(caption,color=tint,fontSize=17.sp)}
             }
         }
     }
@@ -2880,10 +3083,7 @@ fun App设置.mutableState()= mutableStateOf(this)
 }
 
 @Composable fun PlainInput(label:String,value:String,onValue:(String)->Unit){
-    Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
-        Text(label,fontSize=13.sp,color=Color(0xFF374151))
-        OutlinedTextField(value=value,onValueChange=onValue,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp),singleLine=true,shape=RoundedCornerShape(13.dp),colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=dk(Color(0xFF38383A),Color(0xFFD1D5DB)),unfocusedBorderColor=dk(Color(0xFF38383A),Color(0xFFD1D5DB)),focusedContainerColor=dk(Color(0xFF1C1C1E),Color.White),unfocusedContainerColor=dk(Color(0xFF1C1C1E),Color.White)))
-    }
+    IOSInput(value,onValue,Modifier.fillMaxWidth(),label={Text(label)})
 }
 
 fun App设置.copyMut(block:App设置.()->Unit):App设置{ val n=this.copy(); n.block(); return n }
@@ -2901,18 +3101,9 @@ fun App设置.copy()=App设置(dark,remind天,trafficUrl,trafficKb,tgEnabled,bot
 
 
 @Composable fun IOSConfirmDialog(title:String,message:String,danger:Boolean=false,onCancel:()->Unit,onConfirm:()->Unit){
-    Dialog(onDismissRequest=onCancel){
-        Surface(shape=RoundedCornerShape(24.dp),color=Color(0xFFF2F3F7),tonalElevation=0.dp,modifier=Modifier.fillMaxWidth()){
-            Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                Text(title,fontSize=20.sp,fontWeight=FontWeight.Bold,color=Color(0xFF111827),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
-                Text(message,fontSize=14.sp,color=Color(0xFF6B7280),lineHeight=20.sp,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                    Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).clickable{onCancel()},contentAlignment=Alignment.Center){Text(L("取消"),fontSize=16.sp,fontWeight=FontWeight.SemiBold,color=Color(0xFF007AFF))}
-                    Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp)).background(if(danger) Color(0xFFFF3B30) else Color(0xFF007AFF)).clickable{onConfirm()},contentAlignment=Alignment.Center){Text(L("确认"),fontSize=16.sp,fontWeight=FontWeight.SemiBold,color=Color.White)}
-                }
-            }
-        }
-    }
+    IOSAlert(onDismissRequest=onCancel,title={Text(title)},text={Text(message)},
+        dismissButton={TextButton(onClick=onCancel,modifier=Modifier.fillMaxWidth()){ Text(L("取消"),fontSize=17.sp) }},
+        confirmButton={TextButton(onClick=onConfirm,modifier=Modifier.fillMaxWidth()){ Text(L("确认"),fontWeight=FontWeight.SemiBold,fontSize=17.sp,color=if(danger) IOS.red else IOS.blue) }})
 }
 
 @Composable fun TrafficDialog(ctx:Context,r:PhoneNumberRecord,s:App设置,onDismiss:()->Unit){
@@ -2921,17 +3112,17 @@ fun App设置.copy()=App设置(dark,remind天,trafficUrl,trafficKb,tgEnabled,bot
     var confirm by remember{mutableStateOf(false)}
     var result by remember{mutableStateOf<String?>(null)}
     val lang = LocalAppLanguage.current
-    Dialog(onDismissRequest=onDismiss){
-        Surface(shape=RoundedCornerShape(28.dp),color=Color(0xFFF2F3F7),tonalElevation=0.dp,modifier=Modifier.fillMaxWidth()){
-            Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+    IOSSheet(onDismissRequest=onDismiss){
+        Surface(shape=RoundedCornerShape(28.dp),color=IOS.panel,tonalElevation=0.dp,modifier=Modifier.fillMaxWidth()){
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFF007AFF)),contentAlignment=Alignment.Center){Text("▥",fontSize=22.sp,color=Color.White,fontWeight=FontWeight.Bold)}
                     Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)){Text(L("刷流量"),fontSize=22.sp,fontWeight=FontWeight.Bold,color=Color(0xFF111827));Text(L("真实下载数据测试"),fontSize=12.sp,color=Color(0xFF8A94A6))}
+                    Column(Modifier.weight(1f)){Text(L("刷流量"),fontSize=22.sp,fontWeight=FontWeight.Bold,color=IOS.label);Text(L("真实下载数据测试"),fontSize=12.sp,color=Color(0xFF8A94A6))}
                     TextButton(onDismiss){Text(L("关闭"),color=Color(0xFF007AFF))}
                 }
                 IOSSection(L("号码")){
-                    Row(verticalAlignment=Alignment.CenterVertically){Text(r.flag,fontSize=24.sp);Spacer(Modifier.width(8.dp));Column{Text(r.operator.ifBlank{r.countryName},fontWeight=FontWeight.SemiBold);Text("${r.countryCode} ${formatNumber(r.number)}",fontSize=13.sp,color=Color(0xFF6B7280))}}
+                    Row(verticalAlignment=Alignment.CenterVertically){Text(r.flag,fontSize=24.sp);Spacer(Modifier.width(8.dp));Column{Text(r.operator.ifBlank{r.countryName},fontWeight=FontWeight.SemiBold);Text("${r.countryCode} ${formatNumber(r.number)}",fontSize=13.sp,color=IOS.sub)}}
                 }
                 IOSSection(L("下载测试接口")){
                     PlainInput(label="URL",value=url,onValue={url=it})
@@ -2951,9 +3142,9 @@ fun App设置.copy()=App设置(dark,remind天,trafficUrl,trafficKb,tgEnabled,bot
                     Text(L("204 / 空响应接口不能真正消耗流量，建议使用 Cloudflare 或 Hetzner。"),fontSize=12.sp,color=Color(0xFF8A94A6),lineHeight=17.sp)
                 }
                 result?.let{
-                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).padding(12.dp)){Text(it,fontSize=13.sp,color=Color(0xFF374151))}
+                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(IOS.fill).padding(12.dp)){Text(it,fontSize=13.sp,color=IOS.label)}
                 }
-                Button(onClick={confirm=true},modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(17.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF007AFF))){Text(L("开始刷流量"),fontSize=16.sp,fontWeight=FontWeight.SemiBold)}
+                IOSButton(onClick={confirm=true},modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(17.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF007AFF))){Text(L("开始刷流量"),fontSize=16.sp,fontWeight=FontWeight.SemiBold)}
             }
         }
     }
@@ -2966,7 +3157,7 @@ fun App设置.copy()=App设置(dark,remind天,trafficUrl,trafficKb,tgEnabled,bot
 }
 
 @Composable fun IOSChip(text:String,selected:Boolean,m:Modifier=Modifier,onClick:()->Unit){
-    Box(m.height(34.dp).clip(RoundedCornerShape(12.dp)).background(if(selected) Color(0xFF007AFF) else Color(0xFFF4F5F8)).border(.7.dp,if(selected) Color(0xFF007AFF) else Color(0xFFE5E7EB),RoundedCornerShape(12.dp)).clickable{onClick()},contentAlignment=Alignment.Center){Text(text,fontSize=12.sp,fontWeight=FontWeight.SemiBold,color=if(selected) Color.White else Color(0xFF007AFF),maxLines=1,overflow=TextOverflow.Ellipsis)}
+    Box(m.heightIn(min=38.dp).clip(IOS.control).background(if(selected) IOS.blue else IOS.fill).clickable{onClick()}.padding(horizontal=8.dp),contentAlignment=Alignment.Center){Text(text,fontSize=14.sp,fontWeight=FontWeight.Medium,color=if(selected) Color.White else IOS.blue,maxLines=1,overflow=TextOverflow.Ellipsis)}
 }
 
 
@@ -2978,7 +3169,7 @@ val recordHeader=listOf("id","countryCode","countryName","flag","number","operat
 
 fun settingsToJson(s:App设置):JSONObject = JSONObject().put("dark",s.dark).put("remind天",s.remind天).put("trafficUrl",s.trafficUrl).put("trafficKb",s.trafficKb).put("tgEnabled",s.tgEnabled).put("botToken",s.botToken).put("chatId",s.chatId).put("keepCycle",s.keepCycle).put("backgroundUri",s.backgroundUri).put("backgroundAlpha",s.backgroundAlpha.toDouble()).put("reminderEnabled",s.reminderEnabled).put("notificationEnabled",s.notificationEnabled).put("remindHour",s.remindHour).put("remindMinute",s.remindMinute).put("language",s.language).put("emailQuickEnabled",s.emailQuickEnabled).put("smtpEnabled",s.smtpEnabled).put("smtpHost",s.smtpHost).put("smtpPort",s.smtpPort).put("smtpUser",s.smtpUser).put("smtpPass",s.smtpPass).put("smtpFrom",s.smtpFrom).put("smtpTo",s.smtpTo).put("cloudEnabled",s.cloudEnabled).put("cloudUrl",s.cloudUrl).put("cloudApiKey",s.cloudApiKey).put("cloudTelegramEnabled",s.cloudTelegramEnabled).put("cloudEmailEnabled",s.cloudEmailEnabled).put("cloudAutoSync",s.cloudAutoSync).put("showFlag",s.showFlag).put("bankCardStyle",s.bankCardStyle)
 
-fun settingsFromJson(o:JSONObject):App设置 = App设置(dark=o.optBoolean("dark",false),remind天=o.optInt("remind天",7),trafficUrl=o.optString("trafficUrl","https://speed.cloudflare.com/__down?bytes=10485760"),trafficKb=o.optDouble("trafficKb",1.0),tgEnabled=o.optBoolean("tgEnabled",false),botToken=o.optString("botToken",""),chatId=o.optString("chatId",""),keepCycle=o.optString("keepCycle","月"),backgroundUri=o.optString("backgroundUri",""),backgroundAlpha=o.optDouble("backgroundAlpha",0.72).toFloat(),reminderEnabled=o.optBoolean("reminderEnabled",true),notificationEnabled=o.optBoolean("notificationEnabled",true),remindHour=o.optInt("remindHour",9),remindMinute=o.optInt("remindMinute",0),language=o.optString("language","简体中文"),emailQuickEnabled=o.optBoolean("emailQuickEnabled",true),smtpEnabled=o.optBoolean("smtpEnabled",false),smtpHost=o.optString("smtpHost",""),smtpPort=o.optInt("smtpPort",465),smtpUser=o.optString("smtpUser",""),smtpPass=o.optString("smtpPass",""),smtpFrom=o.optString("smtpFrom",""),smtpTo=o.optString("smtpTo",""),cloudEnabled=o.optBoolean("cloudEnabled",false),cloudUrl=o.optString("cloudUrl","https://ccs.ziranaa.top:16670"),cloudApiKey=o.optString("cloudApiKey",""),cloudTelegramEnabled=o.optBoolean("cloudTelegramEnabled",true),cloudEmailEnabled=o.optBoolean("cloudEmailEnabled",true),cloudAutoSync=o.optBoolean("cloudAutoSync",false),showFlag=o.optBoolean("showFlag",true),bankCardStyle=o.optBoolean("bankCardStyle",false))
+fun settingsFromJson(o:JSONObject):App设置 = App设置(dark=o.optBoolean("dark",false),remind天=o.optInt("remind天",7),trafficUrl=o.optString("trafficUrl","https://speed.cloudflare.com/__down?bytes=10485760"),trafficKb=o.optDouble("trafficKb",1.0),tgEnabled=o.optBoolean("tgEnabled",false),botToken=o.optString("botToken",""),chatId=o.optString("chatId",""),keepCycle=o.optString("keepCycle","月"),backgroundUri=o.optString("backgroundUri",""),backgroundAlpha=o.optDouble("backgroundAlpha",0.72).toFloat(),reminderEnabled=o.optBoolean("reminderEnabled",true),notificationEnabled=o.optBoolean("notificationEnabled",true),remindHour=o.optInt("remindHour",9),remindMinute=o.optInt("remindMinute",0),language=o.optString("language","简体中文"),emailQuickEnabled=o.optBoolean("emailQuickEnabled",true),smtpEnabled=o.optBoolean("smtpEnabled",false),smtpHost=o.optString("smtpHost",""),smtpPort=o.optInt("smtpPort",465),smtpUser=o.optString("smtpUser",""),smtpPass=o.optString("smtpPass",""),smtpFrom=o.optString("smtpFrom",""),smtpTo=o.optString("smtpTo",""),cloudEnabled=false,cloudUrl=o.optString("cloudUrl","").takeIf { CloudProtocol.isSecureBase(it) }.orEmpty(),cloudApiKey=o.optString("cloudApiKey",""),cloudTelegramEnabled=o.optBoolean("cloudTelegramEnabled",true),cloudEmailEnabled=o.optBoolean("cloudEmailEnabled",true),cloudAutoSync=false,showFlag=o.optBoolean("showFlag",true),bankCardStyle=o.optBoolean("bankCardStyle",false))
 
 fun exportRecordsJson(records:List<PhoneNumberRecord>,settings:App设置):String{
     val root=JSONObject()

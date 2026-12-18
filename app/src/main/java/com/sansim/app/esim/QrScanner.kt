@@ -1,4 +1,7 @@
 package com.sansim.app.esim
+import com.sansim.app.ui.ios.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -53,14 +56,16 @@ fun QrScannerDialog(onDismiss: () -> Unit, onResult: (String) -> Unit) {
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("扫码下载 Profile") },
-        text = {
+    IOSSheet(onDismissRequest=onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Text("扫码下载 Profile",style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f))
+                TextButton(onClick=onDismiss){Text("关闭")}
+            }
             if (!granted) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("需要相机权限才能扫描 LPA 二维码。")
-                    Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }) { Text("授权相机") }
+                    IOSButton(onClick = { launcher.launch(Manifest.permission.CAMERA) }) { Text("授权相机") }
                 }
             } else {
                 Box(Modifier.fillMaxWidth().height(420.dp).background(Color.Black, RoundedCornerShape(16.dp))) {
@@ -77,16 +82,12 @@ fun QrScannerDialog(onDismiss: () -> Unit, onResult: (String) -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text("请对准 LPA:1$... 二维码", color = Color.White)
-                        TextButton(onClick = { albumLauncher.launch("image/*") }) {
-                            Text("从相册选择", color = Color(0xFF007AFF))
-                        }
                     }
                 }
             }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
-    )
+            IOSSecondaryButton(onClick={albumLauncher.launch("image/*")},modifier=Modifier.fillMaxWidth()){ Text("从相册选择") }
+        }
+    }
 }
 
 @androidx.annotation.OptIn(ExperimentalGetImage::class)

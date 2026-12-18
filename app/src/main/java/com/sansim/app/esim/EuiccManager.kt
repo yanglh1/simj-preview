@@ -6,12 +6,6 @@ import java.io.BufferedReader
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
-import javax.net.ssl.HttpsURLConnection
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 data class EuiccProfile(
     val iccid: String,
@@ -79,7 +73,6 @@ class EuiccManager(private val context: Context) {
         loadLibrary()
         LogCollector.d(TAG, "init start libLoaded=$libLoaded libError=$libError")
         if (!libLoaded) throw IllegalStateException("Native library not loaded: $libError")
-        initTrustAllSsl()
         val b = backend ?: throw IllegalStateException("未选择读卡器")
         b.connect()
         val ready = b.isReady()
@@ -111,13 +104,15 @@ class EuiccManager(private val context: Context) {
     }
     @Suppress("unused") fun apduCloseChannel(channel: Int) { LogCollector.d(TAG, "JNI apduCloseChannel $channel"); backend?.closeChannel(channel) }
     @Suppress("unused") fun apduTransmit(command: ByteArray): ByteArray {
-        LogCollector.d(TAG, "JNI apduTransmit ${command.hex()}")
+        LogCollector.d(TAG, "JNI apduTransmit ${command.size}B")
         return backend?.transmit(command) ?: byteArrayOf()
     }
 
     @Suppress("unused") fun httpPost(url: String, body: String): String {
-        LogCollector.d(TAG, "HTTP POST $url body=${body.length}B")
-        val conn = URL(url).openConnection() as HttpURLConnection
+        val endpoint = URL(url)
+        require(endpoint.protocol == "https" && endpoint.userInfo == null) { "eSIM 服务地址必须使用 HTTPS" }
+        LogCollector.d(TAG, "HTTP POST ${endpoint.host} body=${body.length}B")
+        val conn = endpoint.openConnection() as HttpURLConnection
         return try {
             conn.requestMethod = "POST"
             conn.doOutput = true
@@ -132,7 +127,7 @@ class EuiccManager(private val context: Context) {
             conn.outputStream.use { os: OutputStream -> os.write(body.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val resp = stream.bufferedReader(Charsets.UTF_8).use(BufferedReader::readText)
+            val resp = stream?.bufferedReader(Charsets.UTF_8)?.use(BufferedReader::readText) ?: ""
             LogCollector.d(TAG, "HTTP $code resp=${resp.length}B")
             resp
         } finally { conn.disconnect() }
@@ -182,15 +177,5 @@ class EuiccManager(private val context: Context) {
 
     private fun checkHandle() { if (nativeHandle == 0L) throw IllegalStateException("EuiccManager not initialized – call init() first") }
 
-    private fun initTrustAllSsl() {
-        val trustAllCerts = arrayOf<TrustManager>(object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<X509Certificate>?, authType: String?) {}
-            override fun checkServerTrusted(chain: Array<X509Certificate>?, authType: String?) {}
-            override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-        })
-        val sslContext = SSLContext.getInstance("TLS")
-        sslContext.init(null, trustAllCerts, SecureRandom())
-        HttpsURLConnection.setDefaultSSLSocketFactory(sslContext.socketFactory)
-        HttpsURLConnection.setDefaultHostnameVerifier { _, _ -> true }
-    }
+
 }
