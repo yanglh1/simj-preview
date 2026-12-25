@@ -1,6 +1,6 @@
-# simJ 预览版 · v4.0.0-preview.1
+# simJ 预览版 · v4.0.0-preview.2
 
-[查看本版说明和下载 APK](https://github.com/yanglh1/simj-preview/releases/tag/v4.0.0-preview.1)
+[查看本版说明和下载 APK](https://github.com/yanglh1/simj-preview/releases/tag/v4.0.0-preview.2)
 
 此标签保留版本号和公开资料。Android 客户端源码已转为私有维护。
 
