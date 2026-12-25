@@ -1,6 +1,6 @@
-# simJ 预览版 · v3.4.0-dev-vowifi-hub.1
+# simJ 预览版 · v3.6.0-dev-vowifi-1to1.16
 
-[查看本版说明和下载 APK](https://github.com/yanglh1/simj-preview/releases/tag/v3.4.0-dev-vowifi-hub.1)
+[查看本版说明和下载 APK](https://github.com/yanglh1/simj-preview/releases/tag/v3.6.0-dev-vowifi-1to1.16)
 
 此标签保留版本号和公开资料。Android 客户端源码已转为私有维护。
 
