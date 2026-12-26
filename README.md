@@ -2,18 +2,18 @@
 
 simJ 帮你在 Android 手机上管理多张 SIM 卡与 eSIM，记录号码的保号周期，在到期前收到提醒。预览版供提前体验和反馈，部分功能仍在测试。日常使用建议选择正式版。
 
-**[下载 v4.0.0-preview.3 · ARM64 APK](https://github.com/yanglh1/simj-preview/releases/download/v4.0.0-preview.3/SimJ-4.0.0-preview.3-arm64.apk)**　|　[本版说明](https://github.com/yanglh1/simj-preview/releases/tag/v4.0.0-preview.3)　|　[历史版本](https://github.com/yanglh1/simj-preview/releases)　|　[下载正式版](https://github.com/yanglh1/SimJ/releases/latest)
+**[下载 v4.1.2-preview.1 · ARM64 APK](https://github.com/yanglh1/simj-preview/releases/download/v4.1.2-preview.1/SimJ-4.1.2-preview.1-arm64.apk)**　|　[本版说明](https://github.com/yanglh1/simj-preview/releases/tag/v4.1.2-preview.1)　|　[历史版本](https://github.com/yanglh1/simj-preview/releases)　|　[下载正式版](https://github.com/yanglh1/SimJ/releases/latest)
 
 ## 安装与更新
 
 | 项目 | 预览版 |
 | --- | --- |
-| 版本 | v4.0.0-preview.3（4002） |
+| 版本 | v4.1.2-preview.1（4103） |
 | 设备 | Android 8.0 及以上，ARM64（arm64-v8a） |
-| 安装文件 | `SimJ-4.0.0-preview.3-arm64.apk` |
+| 安装文件 | `SimJ-4.1.2-preview.1-arm64.apk` |
 | 包名 | `com.sansim.app.dev` |
 
-本版修复了 ARM64 eSIM 原生库的 16 KB 内存页对齐问题。仅支持 32 位或 x86 的设备请保留兼容的旧版本。
+本版同步 4.1.2 订阅页顶栏交互对齐、主题三选一菜单、紧凑卡片布局与批量选择、资产统计货币选择与排序完善。预览版包名为 com.sansim.app.dev，与正式版分开安装。
 
 1. 升级前先导出 JSON 备份，另行妥善保存云端 API Key。
 2. 点击上方下载链接，或在发布页的 **Assets** 中选择 `.apk` 文件。源码压缩包不能安装到手机上。
@@ -22,13 +22,13 @@ simJ 帮你在 Android 手机上管理多张 SIM 卡与 eSIM，记录号码的�
 App 的「检查更新」仍从[本仓库的 Releases](https://github.com/yanglh1/simj-preview/releases)读取预览版更新。手动更新请使用上方的预览版下载链接。GitHub 的 Latest 标记可能指向较早的非预发布版本。
 
 <details>
-<summary>核对 v4.0.0-preview.3 安装包的 SHA-256</summary>
+<summary>核对 v4.1.2-preview.1 安装包的 SHA-256</summary>
 
 ```text
-5f93db0f674ffd13ed87fd9b8a35fa6527bb7417c2b4d703d7675728c7ff87b9
+8e6e9efdecf5e9aab9114d75d8ec755e5fe2e82b077608605cc9e30e0b92c2e2
 ```
 
-Windows 可在下载目录运行 `Get-FileHash .\SimJ-4.0.0-preview.3-arm64.apk -Algorithm SHA256`，核对结果与上方数值是否一致。
+Windows 可在下载目录运行 `Get-FileHash .\SimJ-4.1.2-preview.1-arm64.apk -Algorithm SHA256`，核对结果与上方数值是否一致。
 
 </details>
 
